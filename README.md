@@ -176,8 +176,9 @@ DSH_CHANNEL_TELEGRAM_DEBUG=/tmp/dsh-channel-telegram.log dsh web
 
 harness 的会话 id 是**全局唯一**的：若该 id 已被其它进程（例如旧脚本、另一个 profile）
 以写锁占用，插件会自动换一个新身份并重试一次，而不是卡死。持久会话的 `cwd` 还会和
-插件配置的 `cwd` 对比：不一致（例如旧的 `.test-workspace` 测试会话）时同样换新身份，
-避免把聊天悄悄绑到另一个目录和历史。
+插件配置的 `cwd` 对比：不一致（例如旧的 `.test-workspace` 测试会话）时不会复用，
+而是改用稳定的 `telegram:<chatId>#cwd-<hash>` 身份——这个 id 由 cwd 推导，重启后
+仍然指向同一个 Session，不会每次重启都丢历史。
 
 ## 限制
 
