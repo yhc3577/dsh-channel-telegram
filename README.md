@@ -23,10 +23,10 @@ Telegram  ──长轮询──▶  channel-telegram (插件)
 - **串行队列**：同一个 chat 的多条消息按顺序执行，不会互相打断。
 - **只回文本**：模型 reasoning / thinking 块不会漏到聊天窗口，只发送 `text` 块。
 - **白名单兜底**：未配置白名单直接拒绝启动；陌生账号发消息会被拒绝。
-- **命令**：`/new` 开新会话、`/status` 看模型与工作目录、`/help` 说明。
+- **命令**：`/model` 查看并切换模型、`/new` 开新会话、`/status` 看模型与工作目录、`/help` 说明。
 - **零额外依赖**：只用 Node 内置 `http/https/tls`，不需要 grammY / telegraf 之类的库。
 - **自带代理隧道**：`proxy` 配置让插件自己在宿主里翻墙，不要求重启时加启动参数。
-- **模型不写死**：不配模型时跟随 profile 的 `agent-default-model`，与 Web GUI 同一份配置。
+- **模型不写死**：默认跟随 profile 的 `agent-default-model`，与 Web GUI 同一份配置；聊天里也能用 `/model` 临时切换。
 
 ## 安装
 
@@ -109,6 +109,30 @@ config:
 「这个通道固定用别的模型、不随 GUI 默认变化」时，才在插件配置里同时写
 `provider` 和 `model`（写在插件块里的是**覆盖**，不是默认值）。
 
+### 在 Telegram 里切换模型
+
+Web profile 里还挂了 `sessionController`，所以聊天里可以直接切：
+
+```text
+/model                     # 列出当前可用模型和序号
+/model 3                   # 按列表序号切换
+/model newapi/DeepSeek-V4.1-Flash   # 直接指定 provider/model
+/model default             # 选回 profile 当前的默认模型
+```
+
+`/model` 走的是和 Web GUI 模型选择器同一条路径：
+
+1. 在 Session 里追加 `model/selection` 事件，本轮之后的下一次请求生效；
+2. 更新 profile 的 `agent-default-model`（和 GUI 切模型一样，**会改写**
+   `cordis.patch.yml`），所以之后新建的会话也用这个模型；
+3. 重启宿主后，插件在 `resume` 时会重新安装 Session 的模型选择，不会悄悄退回 profile 默认。
+
+要注意的是：`/model default` 选的是**当前**的 profile 默认，而它已经被切换更新过，
+所以通常就是你上一次切到的模型；想回旧模型，直接 `/model <序号>` 选它。
+
+没有 `sessionController` 的 headless profile（例如 `dsh tg`）会直接说明无法切换；
+那种部署请在插件配置里写死 `provider`/`model`，或改 profile 默认后重启。
+
 ## 权限
 
 插件本身**不设置任何权限**，也拿不到权限决定权——它创建的 Agent 完全继承部署 profile 的策略：
@@ -125,6 +149,10 @@ config:
 | 命令 | 行为 |
 |---|---|
 | `/start`、`/help` | 通道说明 |
+| `/model` | 列出可用模型（带序号和当前标记） |
+| `/model <序号>` | 按列表序号切换本会话模型 |
+| `/model provider/model` | 直接指定模型 |
+| `/model default` | 选回 profile 当前的默认模型（插件里固定了 provider/model 时不可用） |
 | `/new` | 轮换 Session id，开一段干净历史 |
 | `/status` | 当前 session id、模型、cwd、agent 状态 |
 
@@ -159,17 +187,16 @@ harness 的会话 id 是**全局唯一**的：若该 id 已被其它进程（例
 纯 ESM、无构建步骤、无运行时依赖：
 
 ```bash
-npm test                 # 11 个 node:test 用例，覆盖 Config 校验与默认值
+npm test                 # 22 个 node:test 用例，覆盖 Config 校验、/model 解析与目录格式化
 npm run check            # node --check lib/index.js
 # 装到测试 profile 后先看组合结果，再启动：
 dsh --profile tg --dump-config | grep -n -A8 channel-telegram
 ```
 
-代码结构就一个文件 [`lib/index.js`](lib/index.js)：
+代码结构两个文件：
 
-- `Config`：Standard Schema（零依赖，Cordis 直接调 `~standard.validate`），决定 profile 里的 YAML 写法；
-- `apply(ctx, config)`：校验配置 → 解析模型（显式覆盖或读 `agentDefaultModel` 服务）→ 建 Agent 映射 → 启动长轮询 → `ctx.on('session/event')` 收集回答；
-- `ctx.effect(() => …)`：返回清理函数，profile 卸载时中止轮询并停掉 typing 定时器。
+- [`lib/index.js`](lib/index.js)：`Config` Standard Schema、`apply(ctx, config)`（校验配置 → 解析模型 → 建 Agent 映射 → 启动长轮询 → `ctx.on('session/event')` 收集回答）、`/model` 与会话控制器的对接、`ctx.effect(() => …)` 清理；
+- [`lib/model-command.js`](lib/model-command.js)：纯函数——`/model` 参数解析、模型目录展平与格式化、按名字查模型（零 I/O，可单测）。
 
 ## License
 

@@ -137,6 +137,29 @@ curl -sS --proxy http://127.0.0.1:7890 \
 - 想让**这个通道**固定用别的模型 → 在插件配置里同时写 `provider` + `model`（这是覆盖，不是默认值）；
 - 两边都没配 → 加载时报 `未配置 provider/model，本 profile 也没有 agent-default-model 服务`。
 
+### 5.1 在聊天里切换模型（Web profile）
+
+Web profile 挂了 `sessionController`，Telegram 里可以直接切，不用改文件、不用重启：
+
+| 发什么 | 效果 |
+|---|---|
+| `/model` | 列出可用模型（带序号、当前模型标记、查询失败的 provider） |
+| `/model 3` | 切到列表第 3 个模型 |
+| `/model newapi/DeepSeek-V4.1-Flash` | 直接指定 provider/model |
+| `/model default` | 选回 profile 当前的默认模型 |
+
+切换和 GUI 里的模型选择器走同一条路径：Session 里追加 `model/selection`，
+本轮之后的下一次请求生效；同时把 profile 的 `agent-default-model` 更新成这个模型
+（**会改写** `cordis.patch.yml`），所以 GUI 里新建的会话也会沿用。重启宿主后，
+插件 `resume` 会话时会重新安装这个选择，不会退回默认。
+
+因为默认模型已经跟着切换更新了，`/model default` 通常就是你上一次切到的模型；
+想回旧模型，直接 `/model <序号>` 选它。
+
+没有 `sessionController` 的 headless profile（例如 `dsh tg`）会直接回
+「无法在会话内切换模型」；那种部署请改 profile 默认并重启，或在插件配置里固定模型。
+插件配置里写了 `provider`/`model` 时，`/model default` 不会覆盖这个固定值。
+
 会话里真正下发的模型可以在会话日志里核对（见第 8.6 节）。
 
 ---
@@ -159,6 +182,8 @@ curl -sS --proxy http://127.0.0.1:7890 \
 |---|---|
 | 直接发文字 | 一个任务，回复里是最终文本 |
 | `/start`、`/help` | 通道说明 |
+| `/model`、`/model <序号>`、`/model provider/model` | 查看 / 切换当前会话模型（见第 5.1 节） |
+| `/model default` | 选回 profile 当前的默认模型 |
 | `/new` | 轮换会话 id（`telegram:<chatId>#<n>-<时间戳>`），开一段干净历史 |
 | `/status` | 当前 session id、模型、cwd、agent 状态 |
 | 连发多条 | 同一 chat 串行排队，不会互相打断 |

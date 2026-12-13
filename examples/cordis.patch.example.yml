@@ -23,6 +23,7 @@
         # agent 的工作目录，必须是绝对路径且已存在（必填）。
         cwd: /data/code/playground
         # 模型不在插件里配：跟随本 profile 的 agent-default-model 条目。
+        # Web profile 里也可以运行时发 /model 查看和切换（会同步更新 profile 默认）。
         # 只有想把这个通道固定到别的模型时，才同时写 provider / model：
         # provider: newapi
         # model: DeepSeek-V4.1-Flash
