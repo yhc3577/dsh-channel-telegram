@@ -108,6 +108,7 @@ curl -sS --proxy http://127.0.0.1:7890 \
 | `reasoningEffort` | 空 | 需同时配 `provider`/`model` |
 | `cwd` | **必填** | agent 的工作目录，必须是已存在的绝对路径 |
 | `pollTimeoutSeconds` | `30` | getUpdates 长轮询超时时长 |
+| `turnTimeoutMs` | `600000` | 一轮任务最多跑多久；超时会取消该轮并继续处理排队消息。`0` = 不超时 |
 | `maxMessageChars` | `4000` | 长回复按行拆分发送的字符上限 |
 | `proxy` | 空 | 如 `http://127.0.0.1:7890`；插件自带 CONNECT 隧道 |
 
@@ -184,8 +185,9 @@ Web profile 挂了 `sessionController`，Telegram 里可以直接切，不用改
 | `/start`、`/help` | 通道说明 |
 | `/model`、`/model <序号>`、`/model provider/model` | 查看 / 切换当前会话模型（见第 5.1 节） |
 | `/model default` | 选回 profile 当前的默认模型 |
-| `/new` | 轮换会话 id（`telegram:<chatId>#<n>-<时间戳>`），开一段干净历史 |
-| `/status` | 当前 session id、模型、cwd、agent 状态 |
+| `/stop` | 停止正在跑的任务，并丢弃之后排队、尚未开始的消息 |
+| `/new` | 先停掉当前任务，再轮换会话 id（`telegram:<chatId>#<n>-<时间戳>`），开一段干净历史 |
+| `/status` | 当前 session id、模型、cwd、运行状态 |
 | 连发多条 | 同一 chat 串行排队，不会互相打断 |
 | 长任务 | 会持续「正在输入…」，完成后一次性发文本 |
 
@@ -198,15 +200,21 @@ Web profile 挂了 `sessionController`，Telegram 里可以直接切，不用改
 - 长回复按 4000 字符切分，会看到多条消息。
 - 交互式问答（`ask_user_question`）在通道里会被拒绝，模型会改成在正文里提问；
   否则没有 UI 的无限等待会把这一轮永久挂住、后面的消息全部排队。
+- 一轮任务受 `turnTimeoutMs` 限制（默认 10 分钟）；超时会取消这一轮并继续处理排队消息。
 
 ### 7.1 发了消息一直没回复
 
-先区分「命令」和「任务」：`/status`、`/model` 这类命令会立即回复，普通任务要等整个 turn 结束才回复
-（长任务期间只有「正在输入…」）。如果命令能回、任务不回，去看会话日志里最后一条事件：
+先看 `/status` 的「状态」：`运行中` 说明还有 turn 在跑，`尚未创建`/`已就绪` 说明队列空闲。
+`/status`、`/model` 这类命令是立即处理的，不会被卡住的任务阻塞。
+
+常见原因和处理：
 
 - 停在 `tool/call` 且工具是 `ask_user_question` → 被无限等待挂住（0.3.0 及更早版本）。
-  升级到 0.3.1 并重启；当前卡住的会话可以在 Web GUI 里打开并点停止，队列就会恢复。
-- 停在 `step/start` / `request/header` 之后 → 模型请求还在跑或卡在网络，看宿主日志里的 provider 报错。
+  升级到 0.3.1+ 并重启；急用可以先 `/stop`（0.3.2+）或在 Web GUI 里打开该会话点停止。
+- 一直显示「正在输入…」但会话日志没有新事件 → 上一轮被 `/new` 之类的操作换了 Session id，
+  `turn/end` 再也匹配不到；0.3.2 起 `/new` 会先取消当前轮并清空队列。
+- 停在 `step/start` / `request/header` 之后 → 模型请求还在跑或卡在网络，看宿主日志里的 provider 报错；
+  超过 `turnTimeoutMs` 会被自动取消。
 
 升级插件后**必须重启宿主**才会换掉模块代码。
 

@@ -28,5 +28,7 @@
         # provider: newapi
         # model: DeepSeek-V4.1-Flash
         pollTimeoutSeconds: 30
+        # 一轮任务最多跑多久（毫秒）；超时会取消该轮并继续处理排队消息。0 = 不超时。
+        turnTimeoutMs: 600000
         # 境内访问 api.telegram.org 需要代理；插件自带 CONNECT 隧道，不用改宿主环境。
         proxy: http://127.0.0.1:7890

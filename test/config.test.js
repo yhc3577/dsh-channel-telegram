@@ -98,3 +98,17 @@ test('treats a non-true allowAllChats as false', () => {
   assert.ok(Array.isArray(result.issues));
   assert.deepEqual(result.issues[0].path, ['allowAllChats']);
 });
+
+test('defaults the turn timeout to ten minutes', () => {
+  const result = validate(base);
+  assert.equal(result.value.turnTimeoutMs, 600000);
+});
+
+test('accepts 0 to disable the turn timeout and rejects invalid values', () => {
+  assert.equal(validate({ ...base, turnTimeoutMs: 0 }).value.turnTimeoutMs, 0);
+  for (const value of [-1, 1.5, '60']) {
+    const result = validate({ ...base, turnTimeoutMs: value });
+    assert.ok(Array.isArray(result.issues), `expected issues for ${String(value)}`);
+    assert.deepEqual(result.issues[0].path, ['turnTimeoutMs']);
+  }
+});

@@ -89,6 +89,7 @@ config:
 | `reasoningEffort` | 空 | 透传给模型路由，需同时配置 `provider`/`model` |
 | `cwd` | **必填** | Agent 的工作目录，必须是已存在的绝对路径 |
 | `pollTimeoutSeconds` | `30` | getUpdates 长轮询超时 |
+| `turnTimeoutMs` | `600000` | 一轮任务最多跑多久；超时会取消该轮并把队列放出来。`0` 表示不超时 |
 | `maxMessageChars` | `4000` | 长回复按行拆分发送的上限 |
 | `proxy` | 空 | 如 `http://127.0.0.1:7890`。插件自带 CONNECT 隧道，**不需要**宿主带 `--use-env-proxy`，也不会改宿主的全局环境 |
 
@@ -153,8 +154,9 @@ Web profile 里还挂了 `sessionController`，所以聊天里可以直接切：
 | `/model <序号>` | 按列表序号切换本会话模型 |
 | `/model provider/model` | 直接指定模型 |
 | `/model default` | 选回 profile 当前的默认模型（插件里固定了 provider/model 时不可用） |
-| `/new` | 轮换 Session id，开一段干净历史 |
-| `/status` | 当前 session id、模型、cwd、agent 状态 |
+| `/stop` | 停止正在跑的任务，并丢弃这条任务之后排队、尚未开始的消息 |
+| `/new` | 先停掉当前任务，再轮换 Session id 开一段干净历史 |
+| `/status` | 当前 session id、模型、cwd、运行状态 |
 
 ## 诊断
 
@@ -173,7 +175,9 @@ DSH_CHANNEL_TELEGRAM_DEBUG=/tmp/dsh-channel-telegram.log dsh web
 `telegram:<chatId>#<generation>-<时间戳>`。
 
 harness 的会话 id 是**全局唯一**的：若该 id 已被其它进程（例如旧脚本、另一个 profile）
-以写锁占用，插件会自动换一个新身份并重试一次，而不是卡死。
+以写锁占用，插件会自动换一个新身份并重试一次，而不是卡死。持久会话的 `cwd` 还会和
+插件配置的 `cwd` 对比：不一致（例如旧的 `.test-workspace` 测试会话）时同样换新身份，
+避免把聊天悄悄绑到另一个目录和历史。
 
 ## 限制
 
@@ -183,13 +187,15 @@ harness 的会话 id 是**全局唯一**的：若该 id 已被其它进程（例
 - 长回复按 4000 字符切分，Telegram 侧会看到多条消息。
 - `ask_user_question` 在通道里被守卫拒绝：它默认是无限等待，没有 UI 时会把整个 turn 挂住。
   模型会收到工具错误，改为在正文里提问（下一条消息就是回答）。
+- 一轮任务受 `turnTimeoutMs` 限制（默认 10 分钟）；超时会取消这一轮并继续处理排队消息，
+  避免一个卡住的 turn 把整个聊天队列冻住。
 
 ## 开发
 
 纯 ESM、无构建步骤、无运行时依赖：
 
 ```bash
-npm test                 # 22 个 node:test 用例，覆盖 Config 校验、/model 解析与目录格式化
+npm test                 # 24 个 node:test 用例，覆盖 Config 校验、/model 解析与目录格式化
 npm run check            # node --check lib/index.js
 # 装到测试 profile 后先看组合结果，再启动：
 dsh --profile tg --dump-config | grep -n -A8 channel-telegram
