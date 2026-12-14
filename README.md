@@ -30,6 +30,7 @@ Telegram  ──长轮询──▶  channel-telegram (插件)
 - **精简 preset**：可用 `agentPreset` 只挂载 bash、文件与搜索等必要能力，减少工具与技能描述占用的 token。
 - **启动积压保护**：0.4.0 起默认丢弃停机期间超过 10 分钟的积压更新，避免重启后重放旧任务。
 - **网络与进度反馈**：Bot API 请求有硬超时和 429/瞬时错误重试；长任务会显示并节流更新进度消息。
+- **Telegram 原生格式**：常见 Markdown 自动转换为 HTML 粗体、代码、链接和列表；宽表格转为手机可读的条目卡片。
 
 ## 安装
 
@@ -210,12 +211,24 @@ harness 的会话 id 是**全局唯一**的：若该 id 已被其它进程（例
 而是改用稳定的 `telegram:<chatId>#cwd-<hash>` 身份——这个 id 由 cwd 推导，重启后
 仍然指向同一个 Session，不会每次重启都丢历史。
 
+## 回复格式（0.4.1）
+
+正文不再把 Markdown 原样发给 Telegram，而是通过 `parse_mode: HTML` 渲染常见格式：
+
+- `**粗体**`、`*斜体*`、`~~删除线~~`、行内代码和 fenced code block；
+- `### 标题` 转为加粗分节，无序/有序/任务列表转为 Telegram 易读的符号；
+- HTTP/HTTPS 链接可点击；本机路径保留为等宽代码，避免生成打不开的链接；
+- Markdown 表格转为逐条卡片，每行记录显示标题及“列名：值”，不再横向挤压；
+- 原始 HTML 一律转义，长代码和超长段落独立分片，不截断 HTML 标签。
+
+如果 Telegram 明确返回实体解析错误，仅该分片会去掉 Markdown 标记并用纯文本重发；其他业务错误不会触发重复发送。
+
 ## 限制
 
 - 只处理文本消息；图片/语音/文件会被忽略（后续可以走 attachment seam）。
 - 只支持私聊；群组消息直接拒绝（避免多人群聊里误触发本机命令）。
 - 同一 bot token 只能有一个轮询者：**不要**同时让本插件和别的 gateway（例如 OpenClaw、另一个机器人的桥接）用同一个 token，否则互相 `409 Conflict`。
-- 长回复按 4000 字符切分，Telegram 侧会看到多条消息。
+- 长回复按 4000 字符的 HTML 预算切分，Telegram 侧会看到多条消息；分片不会截断标签。
 - `ask_user_question` 在通道里被守卫拒绝：它默认是无限等待，没有 UI 时会把整个 turn 挂住。
   模型会收到工具错误，改为在正文里提问（下一条消息就是回答）。
 - 一轮任务受 `turnTimeoutMs` 限制（默认 10 分钟）；超时会取消这一轮并继续处理排队消息，
@@ -235,7 +248,8 @@ dsh --profile tg --dump-config | grep -n -A8 channel-telegram
 代码结构：
 
 - [`lib/index.js`](lib/index.js)：Cordis 接线、配置校验、Session/命令路由、轮询与 turn 生命周期；
-- [`lib/telegram-client.js`](lib/telegram-client.js)：CONNECT 隧道、硬超时、429/瞬时重试与消息分片；
+- [`lib/telegram-client.js`](lib/telegram-client.js)：CONNECT 隧道、硬超时、429/瞬时重试与发送降级；
+- [`lib/markdown.js`](lib/markdown.js)：Markdown → Telegram HTML、表格卡片化与安全分片；
 - [`lib/startup.js`](lib/startup.js)：webhook 清理、启动多页排空、过期过滤与 offset 确认；
 - [`lib/preset.js`](lib/preset.js)：preset 解析、显式配置失败保护与挂载；
 - [`lib/progress.js`](lib/progress.js)：注入时钟的串行进度消息状态机；

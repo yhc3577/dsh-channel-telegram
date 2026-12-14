@@ -159,6 +159,56 @@ test('sends every split part in order', async () => {
   await client.sendText('1', `${'a'.repeat(64)}\n${'b'.repeat(64)}`);
   assert.equal(payloads.length, 2);
   assert.deepEqual(payloads.map((payload) => payload.chat_id), ['1', '1']);
+  assert.ok(payloads.every((payload) => payload.parse_mode === 'HTML'));
+});
+
+test('formats markdown replies as Telegram HTML', async () => {
+  const payloads = [];
+  const client = createTelegramClient(config, signal, {
+    request: async (options) => {
+      payloads.push(JSON.parse(options.body));
+      return ok({ message_id: 1 });
+    },
+  });
+  await client.sendText('1', '### 结果\n\n**完成** `npm test`');
+  assert.equal(payloads[0].parse_mode, 'HTML');
+  assert.match(payloads[0].text, /<b>▎结果<\/b>/);
+  assert.match(payloads[0].text, /<b>完成<\/b> <code>npm test<\/code>/);
+});
+
+test('falls back to plain text only when Telegram rejects HTML entities', async () => {
+  const payloads = [];
+  const client = createTelegramClient(config, signal, {
+    request: async (options) => {
+      const payload = JSON.parse(options.body);
+      payloads.push(payload);
+      if (payload.parse_mode === 'HTML') {
+        return {
+          statusCode: 400,
+          body: JSON.stringify({ ok: false, error_code: 400, description: "Bad Request: can't parse entities: Unsupported start tag" }),
+        };
+      }
+      return ok({ message_id: 2 });
+    },
+  });
+  await client.sendText('1', '**完成**');
+  assert.equal(payloads.length, 2);
+  assert.deepEqual(payloads[1], { chat_id: '1', text: '完成' });
+});
+
+test('does not resend formatted text after other Telegram business errors', async () => {
+  const payloads = [];
+  const client = createTelegramClient(config, signal, {
+    request: async (options) => {
+      payloads.push(JSON.parse(options.body));
+      return {
+        statusCode: 400,
+        body: JSON.stringify({ ok: false, error_code: 400, description: 'Bad Request: chat not found' }),
+      };
+    },
+  });
+  await assert.rejects(client.sendText('1', '**完成**'), /chat not found/);
+  assert.equal(payloads.length, 1);
 });
 
 test('destroys a real request at the hard deadline', async (t) => {

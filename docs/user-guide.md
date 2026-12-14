@@ -112,7 +112,7 @@ curl -sS --proxy http://127.0.0.1:7890 \
 | `requestTimeoutMs` | `15000` | 普通 Bot API 请求每次尝试的硬超时；getUpdates 自动再加长轮询余量 |
 | `maxUpdateAgeSeconds` | `600` | 启动时丢弃超过该年龄的积压；`0` = 全部重放，见 4.1 |
 | `turnTimeoutMs` | `600000` | 一轮任务最多跑多久；超时会取消该轮并继续处理排队消息。`0` = 不超时 |
-| `maxMessageChars` | `4000` | 长回复按行拆分发送的字符上限 |
+| `maxMessageChars` | `4000` | 长回复的格式化 HTML 分片预算；代码块与实体不会被从中间截断 |
 | `progressAfterMs` | `8000` | 长任务显示进度消息前的等待时间；`0` = 关闭 |
 | `progressThrottleMs` | `4000` | 进度消息最小编辑间隔，最小 `1000` |
 | `proxy` | 空 | 如 `http://127.0.0.1:7890`；插件自带 CONNECT 隧道 |
@@ -177,6 +177,15 @@ agentPreset: telegram-slim
 ```
 
 重载配置后发 `/new` 再验证，因为已经运行的 Agent 会继续使用原来的 preset。显式 preset 不存在、激活失败或服务不可用时会直接返回带 `agentPreset telegram-slim` 的错误，**不会静默退回完整 preset**。设回 `agentPreset: ''` 即恢复跟随 profile 默认。
+
+### 4.3 Markdown 回复显示（0.4.1）
+
+正文会自动使用 Telegram HTML 格式，不需要修改模型提示词或增加配置：
+
+- `**粗体**`、`code`、代码块、标题和列表会显示为原生格式，不再出现原始 `**` / `###` 标记。
+- HTTP/HTTPS 链接可点击；本机文件路径显示为等宽代码，因为手机无法直接打开宿主机路径。
+- 宽表格会改成逐条卡片。例如每只股票依次显示名称、评分、最新价、涨跌和模拟配置，避免手机上横向滚动。
+- 原始 HTML 会被转义。长回复按完整块分片；若 Telegram 拒绝 HTML 实体，仅该分片自动改用纯文本重发，不会直接丢回复。
 
 ---
 
