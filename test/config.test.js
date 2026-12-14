@@ -137,3 +137,14 @@ test('accepts disabled startup filtering and rejects invalid windows', () => {
     assert.ok(result.issues.some((issue) => issue.path[0] === 'maxUpdateAgeSeconds'));
   }
 });
+
+test('defaults agentPreset to the profile default', () => {
+  const { value } = validate(base);
+  assert.equal(value.agentPreset, '');
+});
+
+test('accepts an explicit agentPreset and rejects non-strings', () => {
+  assert.equal(validate({ ...base, agentPreset: 'telegram-slim' }).value.agentPreset, 'telegram-slim');
+  const result = validate({ ...base, agentPreset: 42 });
+  assert.ok(result.issues.some((issue) => issue.path[0] === 'agentPreset'));
+});

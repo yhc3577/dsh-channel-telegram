@@ -10,6 +10,8 @@ export interface Config {
   provider?: string;
   model?: string;
   reasoningEffort?: string;
+  /** Explicit agent preset for this channel; empty follows the profile default. */
+  agentPreset?: string;
   /** Required: every Telegram Session needs an explicit working directory. */
   cwd: string;
   pollTimeoutSeconds?: number;
