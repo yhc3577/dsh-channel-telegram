@@ -106,10 +106,15 @@ curl -sS --proxy http://127.0.0.1:7890 \
 | `provider` | 空 | 与 `model` 一起写才有意义（见第 5 节） |
 | `model` | 空 | 同上 |
 | `reasoningEffort` | 空 | 需同时配 `provider`/`model` |
+| `agentPreset` | 空（跟随 profile） | 通道专用 agent preset id；瘦 preset 配置见 4.2 |
 | `cwd` | **必填** | agent 的工作目录，必须是已存在的绝对路径 |
 | `pollTimeoutSeconds` | `30` | getUpdates 长轮询超时时长 |
+| `requestTimeoutMs` | `15000` | 普通 Bot API 请求每次尝试的硬超时；getUpdates 自动再加长轮询余量 |
+| `maxUpdateAgeSeconds` | `600` | 启动时丢弃超过该年龄的积压；`0` = 全部重放，见 4.1 |
 | `turnTimeoutMs` | `600000` | 一轮任务最多跑多久；超时会取消该轮并继续处理排队消息。`0` = 不超时 |
 | `maxMessageChars` | `4000` | 长回复按行拆分发送的字符上限 |
+| `progressAfterMs` | `8000` | 长任务显示进度消息前的等待时间；`0` = 关闭 |
+| `progressThrottleMs` | `4000` | 进度消息最小编辑间隔，最小 `1000` |
 | `proxy` | 空 | 如 `http://127.0.0.1:7890`；插件自带 CONNECT 隧道 |
 
 几条硬规则（写错会直接**拒绝加载**，日志里能看到原因）：
@@ -118,6 +123,60 @@ curl -sS --proxy http://127.0.0.1:7890 \
 - 只写 `provider` 不写 `model`（或反之）→ 拒绝启动。
 - 白名单三项全空且没开 `allowAllChats` → 拒绝启动（防止裸奔）。
 - `botToken` 形态必须是 `数字:字符串`。
+
+### 4.1 0.4.0 升级注意：积压、超时与重试
+
+**默认不再重放全部停机消息。** 启动时插件先清理旧 webhook（不删除 Telegram 待处理更新），再逐页排空积压；超过 `maxUpdateAgeSeconds`（默认 600 秒）的消息会被丢弃，日志出现：
+
+```text
+[tg] 忽略 N 条过期消息（超过 600s）
+```
+
+没有 `date` 的更新不会被误删；过滤只用于启动排空，运行中正常收到的新消息不按年龄过滤。若你希望恢复 0.3.3 的行为，把停机期间的消息全部重新执行：
+
+```yaml
+maxUpdateAgeSeconds: 0
+```
+
+普通 Bot API 请求默认每次尝试有 15 秒硬超时；连接错误、5xx 和 429 最多尝试三次，429 会遵守 Telegram 的 `retry_after`。注意：如果 Telegram 已发出消息但响应在网络中丢失，自动重试可能让同一条回复出现两次。本插件选择优先降低丢回答概率，不保证 exactly-once。
+
+### 4.2 推荐：给 Telegram 配一个瘦 preset
+
+完整 preset 的工具、技能和提示词都会增加模型上下文。下面声明一个只含 persona、bash、文件与文件搜索工具的 preset；把这一新条目加入 profile 的 patch，**不要覆盖你已有的 channel 配置条目**：
+
+```yaml
+- insert:
+    - id: preset-telegram-slim
+      name: '@deepseek-ai/dsh-agent-preset'
+      config:
+        id: telegram-slim
+        name: Telegram Slim
+        description: Bash, file and search tools for Telegram.
+        order: 10
+        plugins:
+          - id: persona
+            name: '@deepseek-ai/dsh-persona'
+            config:
+              prefix: You are a concise coding assistant responding through Telegram.
+              complete: true
+              includeRuntimeContext: false
+          - id: tool-bash
+            name: '@deepseek-ai/dsh-tool-bash'
+          - id: tool-fs
+            name: '@deepseek-ai/dsh-tool-fs'
+          - id: tool-fs-search
+            name: '@deepseek-ai/dsh-tool-fs-search'
+            config:
+              sampleOverCapGlobResults: false
+```
+
+然后在已有的 `channel-telegram` 配置中增加：
+
+```yaml
+agentPreset: telegram-slim
+```
+
+重载配置后发 `/new` 再验证，因为已经运行的 Agent 会继续使用原来的 preset。显式 preset 不存在、激活失败或服务不可用时会直接返回带 `agentPreset telegram-slim` 的错误，**不会静默退回完整 preset**。设回 `agentPreset: ''` 即恢复跟随 profile 默认。
 
 ---
 
@@ -189,7 +248,7 @@ Web profile 挂了 `sessionController`，Telegram 里可以直接切，不用改
 | `/new` | 先停掉当前任务，再轮换会话 id（`telegram:<chatId>#<n>-<时间戳>`），开一段干净历史 |
 | `/status` | 当前 session id、模型、cwd、运行状态 |
 | 连发多条 | 同一 chat 串行排队，不会互相打断 |
-| 长任务 | 会持续「正在输入…」，完成后一次性发文本 |
+| 长任务 | 持续「正在输入…」；8 秒后出现 `⏳` 进度消息并显示最近工具，结束后清理进度再发正文 |
 
 行为约定：
 
@@ -201,6 +260,7 @@ Web profile 挂了 `sessionController`，Telegram 里可以直接切，不用改
 - 交互式问答（`ask_user_question`）在通道里会被拒绝，模型会改成在正文里提问；
   否则没有 UI 的无限等待会把这一轮永久挂住、后面的消息全部排队。
 - 一轮任务受 `turnTimeoutMs` 限制（默认 10 分钟）；超时会取消这一轮并继续处理排队消息。
+- 进度消息默认 8 秒后出现、每 4 秒最多编辑一次，结束时会尽力删除；删除失败不影响正文。设 `progressAfterMs: 0` 可完全关闭。
 
 ### 7.1 发了消息一直没回复
 
@@ -297,6 +357,10 @@ harness 的会话 id 全局唯一。旧进程（旧 bridge、旧 profile）若�
 **不需要**。插件用自己的 `http/https` + CONNECT 隧道走 `proxy` 配置。
 Node 的 `fetch` 只在进程启动时读代理环境变量，长期运行的 Web 宿主里再设往往不生效，
 这也是插件不用 `fetch` 的原因。
+
+### 8.10 重启后旧消息没有执行
+
+0.4.0 默认丢弃超过 10 分钟的启动积压，先看宿主日志是否有 `[tg] 忽略 N 条过期消息`。这是防止旧任务集中重放的预期行为；需要全量重放时设 `maxUpdateAgeSeconds: 0`。过滤仅限启动阶段，运行中收到的新消息不受影响。
 
 ---
 

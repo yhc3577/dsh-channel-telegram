@@ -27,6 +27,9 @@ Telegram  ──长轮询──▶  channel-telegram (插件)
 - **零额外依赖**：只用 Node 内置 `http/https/tls`，不需要 grammY / telegraf 之类的库。
 - **自带代理隧道**：`proxy` 配置让插件自己在宿主里翻墙，不要求重启时加启动参数。
 - **模型不写死**：默认跟随 profile 的 `agent-default-model`，与 Web GUI 同一份配置；聊天里也能用 `/model` 临时切换。
+- **精简 preset**：可用 `agentPreset` 只挂载 bash、文件与搜索等必要能力，减少工具与技能描述占用的 token。
+- **启动积压保护**：0.4.0 起默认丢弃停机期间超过 10 分钟的积压更新，避免重启后重放旧任务。
+- **网络与进度反馈**：Bot API 请求有硬超时和 429/瞬时错误重试；长任务会显示并节流更新进度消息。
 
 ## 安装
 
@@ -87,11 +90,38 @@ config:
 | `provider` | 空（跟随 profile） | 想把这个通道固定到某个模型时，与 `model` 一起写 |
 | `model` | 空（跟随 profile） | 同上；只写一个会直接报配置错误 |
 | `reasoningEffort` | 空 | 透传给模型路由，需同时配置 `provider`/`model` |
+| `agentPreset` | 空（跟随 profile） | 本通道使用的 agent preset id；显式配置失效时会报错，不会静默回退 |
 | `cwd` | **必填** | Agent 的工作目录，必须是已存在的绝对路径 |
 | `pollTimeoutSeconds` | `30` | getUpdates 长轮询超时 |
+| `requestTimeoutMs` | `15000` | 非轮询 Bot API 请求每次尝试的硬超时；getUpdates 固定使用 `pollTimeoutSeconds + 10s` |
+| `maxUpdateAgeSeconds` | `600` | 仅启动排空期间丢弃超过该年龄的更新；`0` 表示重放全部积压 |
 | `turnTimeoutMs` | `600000` | 一轮任务最多跑多久；超时会取消该轮并把队列放出来。`0` 表示不超时 |
 | `maxMessageChars` | `4000` | 长回复按行拆分发送的上限 |
+| `progressAfterMs` | `8000` | 一轮任务运行这么久后显示进度消息；`0` 表示关闭 |
+| `progressThrottleMs` | `4000` | 进度消息两次编辑之间的最小间隔，最小 `1000` |
 | `proxy` | 空 | 如 `http://127.0.0.1:7890`。插件自带 CONNECT 隧道，**不需要**宿主带 `--use-env-proxy`，也不会改宿主的全局环境 |
+
+## 0.4.0 升级注意
+
+### 默认会丢弃过期启动积压
+
+启动时插件先执行 `deleteWebhook(drop_pending_updates: false)`，再用短轮询排空全部积压页。**超过 `maxUpdateAgeSeconds`（默认 600 秒）的更新会被确认并丢弃，不会执行**，日志会出现 `[tg] 忽略 N 条过期消息`。没有 `message.date` 的更新会保留；年龄过滤只发生在启动排空阶段，不影响正常运行期间收到的新消息。
+
+这意味着停机十分钟后用户补发的消息可能不会再得到回复，属于本次明确引入的默认行为变化。若要恢复 0.3.3 的全量重放行为：
+
+```yaml
+maxUpdateAgeSeconds: 0
+```
+
+### 网络重试与重复消息边界
+
+普通 Bot API 请求每次尝试默认有 15 秒硬超时，getUpdates 使用长轮询时间再加 10 秒。连接类错误、HTTP 5xx 和 429 最多尝试三次；429 会完整等待 Telegram 返回的 `retry_after`，关闭插件会中断等待。
+
+`sendMessage` 在“服务器已处理、但响应丢失”的情况下重试，可能产生重复回复。这里选择优先降低丢回答概率，不承诺端到端 exactly-once。
+
+### 默认开启进度消息
+
+任务超过 8 秒会发一条 `⏳` 消息，之后最多每 4 秒按最近工具名编辑一次；轮次结束时先清理进度消息再发送正文。删除是尽力而为，失败不会阻断正文。设置 `progressAfterMs: 0` 可关闭。
 
 ## 模型：跟随 profile，不写死在插件里
 
@@ -196,16 +226,20 @@ harness 的会话 id 是**全局唯一**的：若该 id 已被其它进程（例
 纯 ESM、无构建步骤、无运行时依赖：
 
 ```bash
-npm test                 # 24 个 node:test 用例，覆盖 Config 校验、/model 解析与目录格式化
+npm test                 # node:test：配置、命令、传输、启动、preset 与进度状态机
 npm run check            # node --check lib/index.js
 # 装到测试 profile 后先看组合结果，再启动：
 dsh --profile tg --dump-config | grep -n -A8 channel-telegram
 ```
 
-代码结构两个文件：
+代码结构：
 
-- [`lib/index.js`](lib/index.js)：`Config` Standard Schema、`apply(ctx, config)`（校验配置 → 解析模型 → 建 Agent 映射 → 启动长轮询 → `ctx.on('session/event')` 收集回答）、`/model` 与会话控制器的对接、`ctx.effect(() => …)` 清理；
-- [`lib/model-command.js`](lib/model-command.js)：纯函数——`/model` 参数解析、模型目录展平与格式化、按名字查模型（零 I/O，可单测）。
+- [`lib/index.js`](lib/index.js)：Cordis 接线、配置校验、Session/命令路由、轮询与 turn 生命周期；
+- [`lib/telegram-client.js`](lib/telegram-client.js)：CONNECT 隧道、硬超时、429/瞬时重试与消息分片；
+- [`lib/startup.js`](lib/startup.js)：webhook 清理、启动多页排空、过期过滤与 offset 确认；
+- [`lib/preset.js`](lib/preset.js)：preset 解析、显式配置失败保护与挂载；
+- [`lib/progress.js`](lib/progress.js)：注入时钟的串行进度消息状态机；
+- [`lib/model-command.js`](lib/model-command.js)：纯函数——`/model` 参数解析、模型目录展平与格式化、按名字查模型。
 
 ## License
 

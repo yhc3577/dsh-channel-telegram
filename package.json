@@ -13,9 +13,8 @@
     "./package.json": "./package.json"
   },
   "files": [
-    "lib/index.js",
+    "lib/*.js",
     "lib/index.d.ts",
-    "lib/model-command.js",
     "README.md",
     "LICENSE",
     "examples",

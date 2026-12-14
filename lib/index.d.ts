@@ -26,6 +26,8 @@ export interface Config {
   progressAfterMs?: number;
   /** Minimum delay between progress message edits. */
   progressThrottleMs?: number;
+  /** HTTP CONNECT proxy used only by this channel. */
+  proxy?: string;
 }
 
 export declare const name: 'channel-telegram';

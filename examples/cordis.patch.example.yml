@@ -27,8 +27,17 @@
         # 只有想把这个通道固定到别的模型时，才同时写 provider / model：
         # provider: newapi
         # model: DeepSeek-V4.1-Flash
+        # 可选：通道专用瘦 preset。该 id 必须已在同一 profile 中声明。
+        # agentPreset: telegram-slim
         pollTimeoutSeconds: 30
+        # 普通 Bot API 请求每次尝试的硬超时；getUpdates 自动使用 pollTimeoutSeconds + 10s。
+        requestTimeoutMs: 15000
+        # 启动积压超过 600 秒就丢弃；0 = 恢复全量重放。
+        maxUpdateAgeSeconds: 600
         # 一轮任务最多跑多久（毫秒）；超时会取消该轮并继续处理排队消息。0 = 不超时。
         turnTimeoutMs: 600000
+        # 8 秒后显示进度，之后每 4 秒最多编辑一次；progressAfterMs: 0 可关闭。
+        progressAfterMs: 8000
+        progressThrottleMs: 4000
         # 境内访问 api.telegram.org 需要代理；插件自带 CONNECT 隧道，不用改宿主环境。
         proxy: http://127.0.0.1:7890
