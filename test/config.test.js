@@ -148,3 +148,21 @@ test('accepts an explicit agentPreset and rejects non-strings', () => {
   const result = validate({ ...base, agentPreset: 42 });
   assert.ok(result.issues.some((issue) => issue.path[0] === 'agentPreset'));
 });
+
+test('defaults progress reporting to eight seconds with four-second edits', () => {
+  const { value } = validate(base);
+  assert.equal(value.progressAfterMs, 8000);
+  assert.equal(value.progressThrottleMs, 4000);
+});
+
+test('validates progress reporting and allows disabling it', () => {
+  assert.equal(validate({ ...base, progressAfterMs: 0 }).value.progressAfterMs, 0);
+  for (const progressAfterMs of [-1, Infinity, NaN, '8000']) {
+    const result = validate({ ...base, progressAfterMs });
+    assert.ok(result.issues.some((issue) => issue.path[0] === 'progressAfterMs'));
+  }
+  for (const progressThrottleMs of [999, Infinity, NaN, '4000']) {
+    const result = validate({ ...base, progressThrottleMs });
+    assert.ok(result.issues.some((issue) => issue.path[0] === 'progressThrottleMs'));
+  }
+});

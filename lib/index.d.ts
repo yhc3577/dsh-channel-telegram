@@ -22,6 +22,10 @@ export interface Config {
   /** Hard cap for one turn; the turn is cancelled and the queue continues. 0 disables. */
   turnTimeoutMs?: number;
   maxMessageChars?: number;
+  /** Show a progress message after this delay; 0 disables progress messages. */
+  progressAfterMs?: number;
+  /** Minimum delay between progress message edits. */
+  progressThrottleMs?: number;
 }
 
 export declare const name: 'channel-telegram';
