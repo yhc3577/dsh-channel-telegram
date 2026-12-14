@@ -112,3 +112,15 @@ test('accepts 0 to disable the turn timeout and rejects invalid values', () => {
     assert.deepEqual(result.issues[0].path, ['turnTimeoutMs']);
   }
 });
+
+test('defaults the request timeout to fifteen seconds', () => {
+  const { value } = validate(base);
+  assert.equal(value.requestTimeoutMs, 15000);
+});
+
+test('rejects unusable request timeouts', () => {
+  for (const requestTimeoutMs of [100, Infinity, NaN, '15000']) {
+    const result = validate({ ...base, requestTimeoutMs });
+    assert.ok(result.issues.some((issue) => issue.path[0] === 'requestTimeoutMs'));
+  }
+});

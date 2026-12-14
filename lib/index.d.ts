@@ -13,6 +13,8 @@ export interface Config {
   /** Required: every Telegram Session needs an explicit working directory. */
   cwd: string;
   pollTimeoutSeconds?: number;
+  /** Absolute timeout for each non-polling Bot API request attempt. */
+  requestTimeoutMs?: number;
   /** Hard cap for one turn; the turn is cancelled and the queue continues. 0 disables. */
   turnTimeoutMs?: number;
   maxMessageChars?: number;
