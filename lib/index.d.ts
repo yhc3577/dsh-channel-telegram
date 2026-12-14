@@ -15,6 +15,8 @@ export interface Config {
   pollTimeoutSeconds?: number;
   /** Absolute timeout for each non-polling Bot API request attempt. */
   requestTimeoutMs?: number;
+  /** Drop older updates only while draining startup backlog. 0 disables. */
+  maxUpdateAgeSeconds?: number;
   /** Hard cap for one turn; the turn is cancelled and the queue continues. 0 disables. */
   turnTimeoutMs?: number;
   maxMessageChars?: number;

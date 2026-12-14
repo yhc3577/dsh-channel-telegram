@@ -124,3 +124,16 @@ test('rejects unusable request timeouts', () => {
     assert.ok(result.issues.some((issue) => issue.path[0] === 'requestTimeoutMs'));
   }
 });
+
+test('defaults the stale-update window to ten minutes', () => {
+  const { value } = validate(base);
+  assert.equal(value.maxUpdateAgeSeconds, 600);
+});
+
+test('accepts disabled startup filtering and rejects invalid windows', () => {
+  assert.equal(validate({ ...base, maxUpdateAgeSeconds: 0 }).value.maxUpdateAgeSeconds, 0);
+  for (const maxUpdateAgeSeconds of [-1, Infinity, NaN, '600']) {
+    const result = validate({ ...base, maxUpdateAgeSeconds });
+    assert.ok(result.issues.some((issue) => issue.path[0] === 'maxUpdateAgeSeconds'));
+  }
+});
