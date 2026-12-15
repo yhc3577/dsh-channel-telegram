@@ -166,3 +166,19 @@ test('validates progress reporting and allows disabling it', () => {
     assert.ok(result.issues.some((issue) => issue.path[0] === 'progressThrottleMs'));
   }
 });
+
+test('defaults the stream preview to off with three-second edits', () => {
+  const { value } = validate(base);
+  assert.equal(value.streamPreview, false);
+  assert.equal(value.streamThrottleMs, 3000);
+});
+
+test('validates stream preview settings', () => {
+  assert.equal(validate({ ...base, streamPreview: true }).value.streamPreview, true);
+  assert.equal(validate({ ...base, streamPreview: 'yes' }).issues.some((issue) => issue.path[0] === 'streamPreview'), true);
+  assert.equal(validate({ ...base, streamThrottleMs: 1500 }).value.streamThrottleMs, 1500);
+  for (const streamThrottleMs of [999, Infinity, NaN, '3000']) {
+    const result = validate({ ...base, streamThrottleMs });
+    assert.ok(result.issues.some((issue) => issue.path[0] === 'streamThrottleMs'));
+  }
+});

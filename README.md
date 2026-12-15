@@ -30,6 +30,8 @@ Telegram  ──长轮询──▶  channel-telegram (插件)
 - **精简 preset**：可用 `agentPreset` 只挂载 bash、文件与搜索等必要能力，减少工具与技能描述占用的 token。
 - **启动积压保护**：0.4.0 起默认丢弃停机期间超过 10 分钟的积压更新，避免重启后重放旧任务。
 - **网络与进度反馈**：Bot API 请求有硬超时和 429/瞬时错误重试；长任务会显示并节流更新进度消息。
+- **流式预览（可选）**：`streamPreview: true` 时，长回复以一条纯文本消息随生成逐段增长（复用 harness 的
+  `agent/assistant-stream` 事件，即 Web GUI 实时渲染同款数据源），结束时清理预览并发送正式 HTML 排版回复。
 - **Telegram 原生格式**：常见 Markdown 自动转换为 HTML 粗体、代码、链接和列表；宽表格转为手机可读的条目卡片。
 
 ## 安装
@@ -100,6 +102,8 @@ config:
 | `maxMessageChars` | `4000` | 长回复按行拆分发送的上限 |
 | `progressAfterMs` | `8000` | 一轮任务运行这么久后显示进度消息；`0` 表示关闭 |
 | `progressThrottleMs` | `4000` | 进度消息两次编辑之间的最小间隔，最小 `1000` |
+| `streamPreview` | `false` | 流式预览开关，见[流式预览（0.4.2）](#流式预览042) |
+| `streamThrottleMs` | `3000` | 流式预览两次编辑之间的最小间隔，最小 `1000` |
 | `proxy` | 空 | 如 `http://127.0.0.1:7890`。插件自带 CONNECT 隧道，**不需要**宿主带 `--use-env-proxy`，也不会改宿主的全局环境 |
 
 ## 0.4.0 升级注意
@@ -223,6 +227,35 @@ harness 的会话 id 是**全局唯一**的：若该 id 已被其它进程（例
 
 如果 Telegram 明确返回实体解析错误，仅该分片会去掉 Markdown 标记并用纯文本重发；其他业务错误不会触发重复发送。
 
+## 流式预览（0.4.2）
+
+默认关闭；在插件配置里写 `streamPreview: true` 后，一个长任务的时间线变成：
+
+```text
+任务开始 ──▶ ⏳ 进度消息（progressAfterMs 后）
+        ──▶ 模型开始产出文本 ──▶ ⏳ 被撤下，出现一条纯文本预览
+        ──▶ 预览随 text-delta 逐段增长（streamThrottleMs 节流）
+        ──▶ 轮次结束 ──▶ 预览整链删除，随后发送正式 HTML 排版回复
+```
+
+实现要点：
+
+- **数据源是 `agent/assistant-stream`**：agent loop 在消费 LLM 流时逐 chunk emit 的 Cordis 事件
+  （`text-delta` / `block-start` / `block-end` / `finish` 等），Web GUI 的实时渲染和 headless 的
+  reasoning 输出用的同一条流。插件按 `agent.session.id` 路由到自己 chat 的预览状态机；
+  subagent 的 session id 不在映射里，天然被忽略。
+- **预览只是显示层**：最终回复仍以 session 的 `assistant/message` 结算事件为准（`chat.buffer` 路径完全不变），
+  预览与正文的任何偏差都只存在于预览阶段。
+- **预览发纯文本**：生成中的 Markdown 可能带着未闭合的代码块，不能按 HTML 解析；
+  `block-end` / 新 attempt 边界处惰性插入空行，与最终回复的 `\n\n` 拼接保持一致，
+  纯工具调用（无文本产出）不会留下悬空分隔符。
+- **按 `maxMessageChars` 翻页**：页面写满即定格，剩余文本开新页继续；
+  每次 API 调用的载荷都不超过预算， flooding 时也不会超 Telegram 的 4096 上限。
+- **复用 `progressAfterMs` 做首屏门槛**：短回复不闪预览；首屏前先撤掉 `⏳`，
+  聊天里始终只有一条活动的消息。
+- **节流与失败保护**：与进度消息同一套 promise 队列串行化，单次 tick 最多一个 API 调用，
+  失败后按 `streamThrottleMs` 退避；`/stop`、超时、dispose 都会把整条预览链删干净再继续。
+
 ## 限制
 
 - 只处理文本消息；图片/语音/文件会被忽略（后续可以走 attachment seam）。
@@ -239,7 +272,7 @@ harness 的会话 id 是**全局唯一**的：若该 id 已被其它进程（例
 纯 ESM、无构建步骤、无运行时依赖：
 
 ```bash
-npm test                 # node:test：配置、命令、传输、启动、preset 与进度状态机
+npm test                 # node:test：配置、命令、传输、启动、preset、进度与流式预览状态机
 npm run check            # node --check lib/index.js
 # 装到测试 profile 后先看组合结果，再启动：
 dsh --profile tg --dump-config | grep -n -A8 channel-telegram
@@ -253,6 +286,7 @@ dsh --profile tg --dump-config | grep -n -A8 channel-telegram
 - [`lib/startup.js`](lib/startup.js)：webhook 清理、启动多页排空、过期过滤与 offset 确认；
 - [`lib/preset.js`](lib/preset.js)：preset 解析、显式配置失败保护与挂载；
 - [`lib/progress.js`](lib/progress.js)：注入时钟的串行进度消息状态机；
+- [`lib/stream.js`](lib/stream.js)：注入时钟的流式预览状态机（节流编辑、翻页与整链清理）；
 - [`lib/model-command.js`](lib/model-command.js)：纯函数——`/model` 参数解析、模型目录展平与格式化、按名字查模型。
 
 ## License
