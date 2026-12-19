@@ -147,7 +147,9 @@ maxUpdateAgeSeconds: 0
 
 ### 在 Telegram 里切换模型
 
-Web profile 里还挂了 `sessionController`，所以聊天里可以直接切：
+Web profile 同时提供模型目录（DSH 0.3.0-rc.3 起由 `modelController.catalog()` 提供，
+更早版本是 `sessionController.modelCatalog()`）和会话内模型切换
+（`sessionController.selectModel`），所以聊天里可以直接切：
 
 ```text
 /model                     # 列出当前可用模型和序号
@@ -161,12 +163,14 @@ Web profile 里还挂了 `sessionController`，所以聊天里可以直接切：
 1. 在 Session 里追加 `model/selection` 事件，本轮之后的下一次请求生效；
 2. 更新 profile 的 `agent-default-model`（和 GUI 切模型一样，**会改写**
    `cordis.patch.yml`），所以之后新建的会话也用这个模型；
-3. 重启宿主后，插件在 `resume` 时会重新安装 Session 的模型选择，不会悄悄退回 profile 默认。
+3. 重启宿主后，Session 的模型选择会被恢复（DSH 0.3.0-rc.3 起由 Agent 自己读取
+   `modelSelection` 投影；更老的 DSH 由插件在 `resume` 时调用 `selectionFor`），
+   不会悄悄退回 profile 默认。
 
 要注意的是：`/model default` 选的是**当前**的 profile 默认，而它已经被切换更新过，
 所以通常就是你上一次切到的模型；想回旧模型，直接 `/model <序号>` 选它。
 
-没有 `sessionController` 的 headless profile（例如 `dsh tg`）会直接说明无法切换；
+没有会话控制器或模型目录的 headless profile（例如 `dsh tg`）会直接说明无法切换；
 那种部署请在插件配置里写死 `provider`/`model`，或改 profile 默认后重启。
 
 ## 权限

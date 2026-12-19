@@ -210,7 +210,9 @@ agentPreset: telegram-slim
 
 ### 5.1 在聊天里切换模型（Web profile）
 
-Web profile 挂了 `sessionController`，Telegram 里可以直接切，不用改文件、不用重启：
+Web profile 同时提供模型目录（DSH 0.3.0-rc.3 起是 `modelController.catalog()`，更早版本是
+`sessionController.modelCatalog()`）和会话内切换（`sessionController.selectModel`），
+Telegram 里可以直接切，不用改文件、不用重启：
 
 | 发什么 | 效果 |
 |---|---|
@@ -222,12 +224,13 @@ Web profile 挂了 `sessionController`，Telegram 里可以直接切，不用改
 切换和 GUI 里的模型选择器走同一条路径：Session 里追加 `model/selection`，
 本轮之后的下一次请求生效；同时把 profile 的 `agent-default-model` 更新成这个模型
 （**会改写** `cordis.patch.yml`），所以 GUI 里新建的会话也会沿用。重启宿主后，
-插件 `resume` 会话时会重新安装这个选择，不会退回默认。
+Session 的模型选择会被恢复（DSH 0.3.0-rc.3 起由 Agent 自己读取 `modelSelection` 投影；
+更老的 DSH 由插件在 `resume` 时调用 `selectionFor`），不会退回默认。
 
 因为默认模型已经跟着切换更新了，`/model default` 通常就是你上一次切到的模型；
 想回旧模型，直接 `/model <序号>` 选它。
 
-没有 `sessionController` 的 headless profile（例如 `dsh tg`）会直接回
+没有会话控制器或模型目录的 headless profile（例如 `dsh tg`）会直接回
 「无法在会话内切换模型」；那种部署请改 profile 默认并重启，或在插件配置里固定模型。
 插件配置里写了 `provider`/`model` 时，`/model default` 不会覆盖这个固定值。
 
