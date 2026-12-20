@@ -26,6 +26,12 @@ export interface Config {
   progressAfterMs?: number;
   /** Minimum delay between progress message edits. */
   progressThrottleMs?: number;
+  /** Show a live plain-text preview while the model writes; off by default. */
+  streamPreview?: boolean;
+  /** Minimum delay between stream preview edits. */
+  streamThrottleMs?: number;
+  /** Maximum bytes accepted for one downloaded Telegram image or file. */
+  maxMediaBytes?: number;
   /** HTTP CONNECT proxy used only by this channel. */
   proxy?: string;
 }

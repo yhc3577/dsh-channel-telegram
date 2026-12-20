@@ -44,5 +44,7 @@
         # 首屏门槛复用 progressAfterMs；streamThrottleMs 最小 1000。
         # streamPreview: true
         # streamThrottleMs: 3000
+        # 单个图片/文件附件的大小上限（字节）。Telegram Bot API 下载上限是 20MB。
+        # maxMediaBytes: 20971520
         # 境内访问 api.telegram.org 需要代理；插件自带 CONNECT 隧道，不用改宿主环境。
         proxy: http://127.0.0.1:7890

@@ -117,6 +117,7 @@ curl -sS --proxy http://127.0.0.1:7890 \
 | `progressThrottleMs` | `4000` | 进度消息最小编辑间隔，最小 `1000` |
 | `streamPreview` | `false` | 流式预览开关：开启后长回复会以一条纯文本消息逐段增长（见 7 节） |
 | `streamThrottleMs` | `3000` | 流式预览最小编辑间隔，最小 `1000`；过小容易被 Telegram 限流 |
+| `maxMediaBytes` | `20971520`（20MB） | 单个图片/文件附件的下载上限 |
 | `proxy` | 空 | 如 `http://127.0.0.1:7890`；插件自带 CONNECT 隧道 |
 
 几条硬规则（写错会直接**拒绝加载**，日志里能看到原因）：
@@ -218,8 +219,12 @@ Telegram 里可以直接切，不用改文件、不用重启：
 |---|---|
 | `/model` | 列出可用模型（带序号、当前模型标记、查询失败的 provider） |
 | `/model 3` | 切到列表第 3 个模型 |
+| `/model 3 high` | 切到列表第 3 个模型并指定推理等级 |
 | `/model newapi/DeepSeek-V4.1-Flash` | 直接指定 provider/model |
+| `/model newapi/DeepSeek-V4.1-Flash low` | 直接指定模型和推理等级 |
 | `/model default` | 选回 profile 当前的默认模型 |
+
+`/model` 列表还带 inline 按钮：点选模型即可切换，带推理等级的模型切换后会继续给出等级按钮。
 
 切换和 GUI 里的模型选择器走同一条路径：Session 里追加 `model/selection`，
 本轮之后的下一次请求生效；同时把 profile 的 `agent-default-model` 更新成这个模型
@@ -235,6 +240,27 @@ Session 的模型选择会被恢复（DSH 0.3.0-rc.3 起由 Agent 自己读取 `
 插件配置里写了 `provider`/`model` 时，`/model default` 不会覆盖这个固定值。
 
 会话里真正下发的模型可以在会话日志里核对（见第 8.6 节）。
+
+### 5.2 切换历史会话
+
+`/sessions` 列出当前工作目录（`cwd`）下最近的 10 个会话，附带时间、运行状态和 inline 按钮；
+点按钮即可把当前私聊切到那个会话，下一条消息会继续它的历史。切换会中断正在跑的任务并丢弃
+排队消息。只列出 `cwd` 与插件配置一致的会话，避免误切到别的项目。
+
+### 5.3 工具审批
+
+如果 profile 的 approval 策略是 `ask`，本通道 Agent 发起需要审批的工具调用时，Telegram 会收到
+一条带「允许一次 / 拒绝」按钮的消息。审批随本轮结束或超时自动取消。其他 Agent（例如 Web GUI
+会话）的审批不受影响，仍由 Web GUI 处理。
+
+### 5.4 图片与文件
+
+直接发送图片、文档、语音、音频或视频即可，说明文字（caption）会一起交给 Agent：
+
+- 图片（以及 MIME 为图片的文档）存为 durable image attachment，支持视觉的模型可以直接看；
+- 其他文件存为 file attachment，Agent 拿到只读路径和文件名，可自行用工具处理；
+- 超过 `maxMediaBytes`（默认 20MB）的文件会被拒绝，请改在 GUI 上传；
+- 编辑已发送的消息不会触发重跑（`edited_message` 被忽略）。
 
 ---
 

@@ -47,6 +47,18 @@ test('parses a one-based catalog index', () => {
   assert.equal(parseModelCommand('/model -1').kind, 'name');
 });
 
+test('parses an optional reasoning effort after an index or route', () => {
+  assert.deepEqual(parseModelCommand('/model 3 high'), { kind: 'index', index: 3, effort: 'high' });
+  assert.deepEqual(parseModelCommand('/model newapi/DeepSeek-V4.1-Flash low'), {
+    kind: 'route',
+    provider: 'newapi',
+    model: 'DeepSeek-V4.1-Flash',
+    effort: 'low',
+  });
+  assert.equal(parseModelCommand('/model 3 high extra').kind, 'usage');
+  assert.equal(parseModelCommand('/model newapi/DeepSeek-V4.1-Flash high extra').kind, 'usage');
+});
+
 test('parses an explicit provider/model route', () => {
   assert.deepEqual(parseModelCommand('/model newapi/DeepSeek-V4.1-Flash'), {
     kind: 'route',

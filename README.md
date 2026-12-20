@@ -22,8 +22,10 @@ Telegram  ──长轮询──▶  channel-telegram (插件)
 - **一对一映射**：一个 Telegram chat = 一个 Harness Session（`telegram:<chatId>`），重启进程会自动 `resume`，对话不断。
 - **串行队列**：同一个 chat 的多条消息按顺序执行，不会互相打断。
 - **只回文本**：模型 reasoning / thinking 块不会漏到聊天窗口，只发送 `text` 块。
+- **富媒体输入**：图片（含文档里的图片）存为 durable image attachment 交给模型；文档、语音、音频、视频存为 file attachment，带 caption 一并发送。
 - **白名单兜底**：未配置白名单直接拒绝启动；陌生账号发消息会被拒绝。
-- **命令**：`/model` 查看并切换模型、`/new` 开新会话、`/status` 看模型与工作目录、`/help` 说明。
+- **命令**：`/model` 查看并切换模型（支持按钮与推理等级）、`/sessions` 列出并切换当前目录下的历史会话、`/new` 开新会话、`/status` 看模型与工作目录、`/help` 说明。
+- **审批按钮**：profile 的 approval 策略为 `ask` 时，本通道 Agent 的工具审批请求会发到 Telegram，用 inline 按钮「允许一次 / 拒绝」回答。
 - **零额外依赖**：只用 Node 内置 `http/https/tls`，不需要 grammY / telegraf 之类的库。
 - **自带代理隧道**：`proxy` 配置让插件自己在宿主里翻墙，不要求重启时加启动参数。
 - **模型不写死**：默认跟随 profile 的 `agent-default-model`，与 Web GUI 同一份配置；聊天里也能用 `/model` 临时切换。
@@ -104,6 +106,7 @@ config:
 | `progressThrottleMs` | `4000` | 进度消息两次编辑之间的最小间隔，最小 `1000` |
 | `streamPreview` | `false` | 流式预览开关，见[流式预览（0.4.2）](#流式预览042) |
 | `streamThrottleMs` | `3000` | 流式预览两次编辑之间的最小间隔，最小 `1000` |
+| `maxMediaBytes` | `20971520`（20MB） | 单个图片/文件附件的大小上限（Telegram Bot API 下载上限） |
 | `proxy` | 空 | 如 `http://127.0.0.1:7890`。插件自带 CONNECT 隧道，**不需要**宿主带 `--use-env-proxy`，也不会改宿主的全局环境 |
 
 ## 0.4.0 升级注意
@@ -154,9 +157,13 @@ Web profile 同时提供模型目录（DSH 0.3.0-rc.3 起由 `modelController.ca
 ```text
 /model                     # 列出当前可用模型和序号
 /model 3                   # 按列表序号切换
+/model 3 high              # 按列表序号切换，并指定推理等级
 /model newapi/DeepSeek-V4.1-Flash   # 直接指定 provider/model
 /model default             # 选回 profile 当前的默认模型
 ```
+
+`/model` 列表同时附带 inline 按钮：点选模型即可切换；带推理等级的模型切换后会再给出等级按钮。
+也可以直接写 `/model <序号> [推理等级]` 或 `/model provider/model [推理等级]`。
 
 `/model` 走的是和 Web GUI 模型选择器同一条路径：
 
@@ -190,9 +197,10 @@ Web profile 同时提供模型目录（DSH 0.3.0-rc.3 起由 `modelController.ca
 |---|---|
 | `/start`、`/help` | 通道说明 |
 | `/model` | 列出可用模型（带序号和当前标记） |
-| `/model <序号>` | 按列表序号切换本会话模型 |
-| `/model provider/model` | 直接指定模型 |
+| `/model <序号> [推理等级]` | 按列表序号切换本会话模型，可选指定推理等级 |
+| `/model provider/model [推理等级]` | 直接指定模型 |
 | `/model default` | 选回 profile 当前的默认模型（插件里固定了 provider/model 时不可用） |
+| `/sessions` | 列出当前工作目录下的最近会话，点击按钮切换（会中断当前任务并丢弃排队消息） |
 | `/stop` | 停止正在跑的任务，并丢弃这条任务之后排队、尚未开始的消息 |
 | `/new` | 先停掉当前任务，再轮换 Session id 开一段干净历史 |
 | `/status` | 当前 session id、模型、cwd、运行状态 |
@@ -262,7 +270,9 @@ harness 的会话 id 是**全局唯一**的：若该 id 已被其它进程（例
 
 ## 限制
 
-- 只处理文本消息；图片/语音/文件会被忽略（后续可以走 attachment seam）。
+- 图片/文档/语音/音频/视频会先经 Telegram `getFile` 下载再存入 DSH 附件库；超过 `maxMediaBytes`（默认 20MB）的文件会被拒绝，请改在 GUI 上传。
+- 语音/音频/视频以 file attachment 交给 Agent，本身不会自动转写；模型需要借助可用工具（如 ffmpeg/whisper）处理。图片由支持视觉的模型直接读取。
+- `edited_message` 会被忽略，不会因编辑旧消息而重跑任务。
 - 只支持私聊；群组消息直接拒绝（避免多人群聊里误触发本机命令）。
 - 同一 bot token 只能有一个轮询者：**不要**同时让本插件和别的 gateway（例如 OpenClaw、另一个机器人的桥接）用同一个 token，否则互相 `409 Conflict`。
 - 长回复按 4000 字符的 HTML 预算切分，Telegram 侧会看到多条消息；分片不会截断标签。
