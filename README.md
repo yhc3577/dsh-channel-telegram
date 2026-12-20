@@ -32,6 +32,7 @@ Telegram  ──长轮询──▶  channel-telegram (插件)
 - **凭据**：`botTokenEnv` 可从环境变量读取 token，避免明文写进 profile。
 - **零额外依赖**：只用 Node 内置 `http/https/tls`，不需要 grammY / telegraf 之类的库。
 - **自带代理隧道**：`proxy` 配置让插件自己在宿主里翻墙，不要求重启时加启动参数。
+- **连接复用**：Bot API 请求复用 TLS 隧道（keep-alive），本地代理下每次调用约 0.22s（新建连接约 0.75s）。
 - **模型不写死**：默认跟随 profile 的 `agent-default-model`，与 Web GUI 同一份配置；聊天里也能用 `/model` 临时切换。
 - **精简 preset**：可用 `agentPreset` 只挂载 bash、文件与搜索等必要能力，减少工具与技能描述占用的 token。
 - **启动积压保护**：0.4.0 起默认丢弃停机期间超过 10 分钟的积压更新，避免重启后重放旧任务。
@@ -107,6 +108,7 @@ config:
 | `maxMessageChars` | `4000` | 长回复按行拆分发送的上限 |
 | `progressAfterMs` | `8000` | 一轮任务运行这么久后显示进度消息；`0` 表示关闭 |
 | `progressThrottleMs` | `4000` | 进度消息两次编辑之间的最小间隔，最小 `1000` |
+| `previewGateMs` | `1000` | 流式预览首屏门槛；与进度消息分开，`0` 表示立即显示 |
 | `streamPreview` | `false` | 流式预览开关，见[流式预览（0.4.2）](#流式预览042) |
 | `streamThrottleMs` | `3000` | 流式预览两次编辑之间的最小间隔，最小 `1000` |
 | `maxMediaBytes` | `20971520`（20MB） | 单个图片/文件附件的大小上限（Telegram Bot API 下载上限） |

@@ -63,6 +63,20 @@ test('retire returns the progress message id without deleting it', async () => {
   assert.equal(client.calls.some(([method]) => method === 'deleteMessage'), false);
 });
 
+test('nextDelay reports the gate, then the throttle window', async () => {
+  const client = fakeClient();
+  const clocked = clock();
+  const reporter = createProgressReporter({ client, chatId: '1', afterMs: 1000, throttleMs: 1000, now: clocked.now });
+  assert.equal(reporter.nextDelay(), 1000);
+  clocked.advance(1000);
+  await reporter.tick();
+  assert.equal(reporter.nextDelay(), 1000);
+  clocked.advance(400);
+  assert.equal(reporter.nextDelay(), 600);
+  await reporter.finish();
+  assert.equal(reporter.nextDelay(), undefined);
+});
+
 test('does nothing before afterMs', async () => {
   const client = fakeClient();
   const clocked = clock();

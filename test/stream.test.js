@@ -116,6 +116,33 @@ test('finish({ keepFirst: true }) keeps the first page and deletes the rest', as
   assert.deepEqual(client.sent('deleteMessage').map(({ message_id }) => message_id), [101]);
 });
 
+test('nextDelay follows the gate and throttle window, and onChange fires on text', async () => {
+  const client = fakeClient();
+  const clocked = clock();
+  let changes = 0;
+  const previewer = createStreamPreviewer({
+    client,
+    chatId: '1',
+    gateMs: 500,
+    throttleMs: 1000,
+    maxChars: 100,
+    now: clocked.now,
+    onChange: () => { changes += 1; },
+  });
+  assert.equal(previewer.nextDelay(), undefined);
+  previewer.pushText('hi');
+  assert.equal(changes, 1);
+  assert.equal(previewer.nextDelay(), 500);
+  clocked.advance(500);
+  await previewer.tick();
+  assert.equal(previewer.nextDelay(), undefined);
+  previewer.pushText('more');
+  assert.equal(previewer.nextDelay(), 1000);
+  clocked.advance(300);
+  assert.equal(previewer.nextDelay(), 700);
+  await previewer.finish();
+});
+
 test('every Bot API payload stays within maxChars during a flood', async () => {
   const client = fakeClient();
   const clocked = clock();

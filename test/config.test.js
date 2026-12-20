@@ -61,6 +61,23 @@ test('leaves the model unset so the profile default applies', () => {
   assert.equal(result.value.model, '');
 });
 
+test('defaults and validates previewGateMs and botTokenEnv', () => {
+  const result = validate(base);
+  assert.equal(result.value.previewGateMs, 1000);
+  assert.equal(result.value.botTokenEnv, '');
+  assert.equal(result.value.mediaGroupDelayMs, 1500);
+  assert.equal(result.value.approvalTimeoutMs, 300000);
+  assert.equal(result.value.queueNotice, true);
+  assert.equal(result.value.reactions, true);
+  assert.equal(result.value.maxConcurrentTurns, 0);
+  const bad = validate({ ...base, previewGateMs: -1 });
+  assert.ok(Array.isArray(bad.issues));
+  assert.deepEqual(bad.issues[0].path, ['previewGateMs']);
+  const envOnly = validate({ botTokenEnv: 'TG_TOKEN', cwd: '/tmp' });
+  assert.equal(envOnly.value.botToken, '');
+  assert.equal(envOnly.value.botTokenEnv, 'TG_TOKEN');
+});
+
 test('keeps explicit values and copies caller arrays', () => {
   const allowedChatIds = ['8637406466'];
   const result = validate({

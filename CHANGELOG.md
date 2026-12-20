@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.8.0
+
+- Reuse TLS tunnels for Bot API calls (keep-alive), cutting ~0.5s per request through the local proxy (measured 0.75s → 0.22s).
+- Add `previewGateMs` (default 1000ms), separate from `progressAfterMs`, so streaming text appears without waiting for the progress gate.
+- Replace the 1-second progress/preview polling intervals with event-driven timers scheduled at the exact throttle boundary.
+- Start the Telegram typing indicator as soon as a task is accepted, before session creation/media download.
+- Answer inline-button callbacks immediately with “处理中…” and report failures by editing the message.
+- Cache the `/model` catalog for 5 seconds and invalidate it after a model switch.
+- Download/store album media concurrently while preserving message order.
+- Recommended profile values applied: `progressAfterMs: 1500`, `progressThrottleMs: 1500`, `previewGateMs: 1000`, `streamThrottleMs: 1500`, `mediaGroupDelayMs: 800`.
+
 ## 0.7.0
 
 - Stream preview now reuses the `⏳` progress message as its first page and edits the first preview page into the final HTML answer instead of deleting and resending (extra preview pages are deleted).

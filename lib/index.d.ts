@@ -29,6 +29,8 @@ export interface Config {
   progressAfterMs?: number;
   /** Minimum delay between progress message edits. */
   progressThrottleMs?: number;
+  /** Delay before the first stream preview page; 0 shows it immediately. */
+  previewGateMs?: number;
   /** Show a live plain-text preview while the model writes; off by default. */
   streamPreview?: boolean;
   /** Minimum delay between stream preview edits. */

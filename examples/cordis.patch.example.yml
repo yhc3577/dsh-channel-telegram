@@ -42,6 +42,8 @@
         # 8 秒后显示进度，之后每 4 秒最多编辑一次；progressAfterMs: 0 可关闭。
         progressAfterMs: 8000
         progressThrottleMs: 4000
+        # 流式预览首屏门槛（毫秒）；与进度消息分开，0 = 立即显示。
+        # previewGateMs: 1000
         # 流式预览（0.4.2 可选）：模型产出文本时用一条纯文本消息逐段显示，
         # 结束后清理预览并发送正式 HTML 排版回复。默认关闭。
         # 首屏门槛复用 progressAfterMs；streamThrottleMs 最小 1000。

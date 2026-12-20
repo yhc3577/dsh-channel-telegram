@@ -677,7 +677,7 @@ test('/sessions switch reports a writer lock and keeps the current session', asy
   const target = list.payload.reply_markup.inline_keyboard.flat().find((button) => button.text.startsWith('2.'));
   h.pushCallback(target.callback_data, list.messageId);
   const failure = await within(h.waitFor(
-    ({ method, payload }) => method === 'answerCallbackQuery' && payload.text?.includes('切换失败'),
+    ({ method, payload }) => method === 'editMessageText' && payload.text?.includes('切换失败'),
     'switch failure',
   ), 'switch failure');
   assert.match(failure.payload.text, /writer held/);

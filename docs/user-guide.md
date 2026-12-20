@@ -118,6 +118,7 @@ curl -sS --proxy http://127.0.0.1:7890 \
 | `maxMessageChars` | `4000` | 长回复的格式化 HTML 分片预算；代码块与实体不会被从中间截断 |
 | `progressAfterMs` | `8000` | 长任务显示进度消息前的等待时间；`0` = 关闭 |
 | `progressThrottleMs` | `4000` | 进度消息最小编辑间隔，最小 `1000` |
+| `previewGateMs` | `1000` | 流式预览首屏门槛；与进度消息分开，`0` = 立即显示 |
 | `streamPreview` | `false` | 流式预览开关：开启后长回复会以一条纯文本消息逐段增长（见 7 节） |
 | `streamThrottleMs` | `3000` | 流式预览最小编辑间隔，最小 `1000`；过小容易被 Telegram 限流 |
 | `maxMediaBytes` | `20971520`（20MB） | 单个图片/文件附件的下载上限 |
