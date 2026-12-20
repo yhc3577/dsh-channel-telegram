@@ -1,7 +1,8 @@
 # 在 profile 的 cordis.patch.yml 里挂载本插件。
 #
 # 1) 安装（把插件装进某个 profile）：
-#      dsh plugin --profile tg add dsh-channel-telegram
+#    npm 上的 dsh-channel-telegram 是另一个项目；请从 GitHub 或本地目录安装：
+#      dsh plugin --profile tg add github:yhc3577/dsh-channel-telegram
 #    本地开发时也可以直接装目录：
 #      dsh plugin --profile tg add /path/to/dsh-channel-telegram
 #

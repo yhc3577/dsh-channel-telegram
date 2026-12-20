@@ -1,6 +1,6 @@
 {
   "name": "dsh-channel-telegram",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "description": "Telegram channel plugin for DeepSeek Harness — chat with your harness agent from Telegram",
   "type": "module",
   "main": "lib/index.js",
@@ -16,6 +16,7 @@
     "lib/*.js",
     "lib/index.d.ts",
     "README.md",
+    "CHANGELOG.md",
     "LICENSE",
     "examples",
     "docs"
@@ -48,6 +49,7 @@
   },
   "scripts": {
     "check": "node --check lib/index.js",
-    "test": "node --test test/*.test.js"
+    "test": "node --test test/*.test.js",
+    "test:coverage": "node --test --experimental-test-coverage --test-coverage-exclude='test/**' --test-coverage-lines=80 --test-coverage-branches=70 --test-coverage-functions=75 test/*.test.js"
   }
 }

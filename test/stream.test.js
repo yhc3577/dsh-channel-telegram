@@ -100,6 +100,22 @@ test('seals a full page and rolls over to the next one', async () => {
   assert.deepEqual(client.sent('editMessageText')[1].text, 'BCDEFXY');
 });
 
+test('finish({ keepFirst: true }) keeps the first page and deletes the rest', async () => {
+  const client = fakeClient();
+  const clocked = clock();
+  const previewer = createStreamPreviewer({ client, chatId: '1', gateMs: 0, throttleMs: 1000, maxChars: 10, now: clocked.now });
+  previewer.pushText('123456');
+  await previewer.tick();
+  previewer.pushText('789ABCDEF');
+  clocked.advance(1000);
+  await previewer.tick();
+  clocked.advance(1000);
+  await previewer.tick();
+  const kept = await previewer.finish({ keepFirst: true });
+  assert.deepEqual(kept, { messageId: 100, text: '123456789A' });
+  assert.deepEqual(client.sent('deleteMessage').map(({ message_id }) => message_id), [101]);
+});
+
 test('every Bot API payload stays within maxChars during a flood', async () => {
   const client = fakeClient();
   const clocked = clock();

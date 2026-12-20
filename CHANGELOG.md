@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.7.0
+
+- Stream preview now reuses the `⏳` progress message as its first page and edits the first preview page into the final HTML answer instead of deleting and resending (extra preview pages are deleted).
+- `/sessions` switching now resumes/validates the target Session first; a writer lock reports an error and keeps the current Session.
+- Split `media`, `outbound-tool` and `approval-utils` helpers out of `lib/index.js`.
+- Add `npm run test:coverage` (Node built-in coverage with line/branch/function thresholds) and run it in CI.
+- Document that the npm name `dsh-channel-telegram` belongs to a different project; install from GitHub or a local directory.
+
 ## 0.6.0
 
 - Add `telegram_send_file` tool so channel Agents can send local files/photos to the chat.

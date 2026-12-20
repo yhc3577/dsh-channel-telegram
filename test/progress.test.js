@@ -50,6 +50,19 @@ test('afterMs zero disables every operation', async () => {
   assert.equal(client.calls.length, 0);
 });
 
+test('retire returns the progress message id without deleting it', async () => {
+  const client = fakeClient();
+  const clocked = clock();
+  const reporter = createProgressReporter({ client, chatId: '1', afterMs: 1000, throttleMs: 1000, now: clocked.now });
+  clocked.advance(1000);
+  await reporter.tick();
+  const id = await reporter.retire();
+  assert.equal(id, 77);
+  assert.equal(client.calls.some(([method]) => method === 'deleteMessage'), false);
+  await reporter.finish();
+  assert.equal(client.calls.some(([method]) => method === 'deleteMessage'), false);
+});
+
 test('does nothing before afterMs', async () => {
   const client = fakeClient();
   const clocked = clock();

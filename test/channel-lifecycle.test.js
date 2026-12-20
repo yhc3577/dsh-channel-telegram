@@ -224,6 +224,7 @@ test('streamPreview turns assistant-stream frames into a live preview deleted be
     }
     if (method === 'editMessageText') {
       json(true);
+      if (payload.text === '完成') answerSeen.resolve(payload);
       editSeen.resolve(payload);
       return;
     }
@@ -316,8 +317,15 @@ test('streamPreview turns assistant-stream frames into a live preview deleted be
 
   assert.equal(calls.filter(({ payload }) => payload.text?.startsWith('⏳')).length, 0, 'progress stays off');
   assert.equal(pages.length, 1, 'one preview page for a short reply');
-  const deleteIndex = calls.findIndex(({ method, payload }) => method === 'deleteMessage' && payload.message_id === pages[0].id);
-  const answerIndex = calls.findIndex(({ method, payload }) => method === 'sendMessage' && payload.text === '完成');
-  assert.ok(deleteIndex >= 0 && deleteIndex < answerIndex, 'preview deletion must precede the answer');
+  assert.equal(
+    calls.some(({ method, payload }) => method === 'deleteMessage' && payload.message_id === pages[0].id),
+    false,
+    'the preview page is reused instead of deleted',
+  );
+  const answerIndex = calls.findIndex(({ method, payload }) => method === 'editMessageText' && payload.text === '完成');
+  assert.ok(answerIndex >= 0, 'the final answer edits the preview message');
+  assert.equal(calls[answerIndex].payload.message_id, pages[0].id);
+  assert.equal(calls[answerIndex].payload.parse_mode, 'HTML');
+  assert.equal(calls.some(({ method, payload }) => method === 'sendMessage' && payload.text === '完成'), false);
   assert.deepEqual(warnings, []);
 });

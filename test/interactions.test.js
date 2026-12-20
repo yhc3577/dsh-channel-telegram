@@ -185,6 +185,7 @@ const startHarness = async (t, options = {}) => {
         return { agent: makeAgent(request.sessionId), dispose: async () => {} };
       },
       resume: async (request) => {
+        if (options.resumeError !== undefined) throw options.resumeError;
         await request.setup?.(agentCtx);
         createdAgents.set(request.resumeSessionId, undefined);
         return { agent: makeAgent(request.resumeSessionId), dispose: async () => {} };
@@ -651,4 +652,39 @@ test('model switching keeps the current reasoning effort when the target support
     'model switch',
   );
   assert.equal(selections[0].reasoningEffort, 'low');
+});
+
+test('/sessions switch reports a writer lock and keeps the current session', async (t) => {
+  const h = await startHarness(t, {
+    resumeError: Object.assign(new Error('SessionAlreadyOwnedError: writer held'), { name: 'SessionAlreadyOwnedError' }),
+    services: {
+      sessionController: {
+        list: async () => ({
+          items: [
+            { sessionId: 'telegram:1', cwd: '/tmp', updatedAt: 1, running: false, blank: false },
+            { sessionId: 'telegram:9', cwd: '/tmp', updatedAt: 2, running: false, blank: false },
+          ],
+        }),
+        selectModel: async () => { throw new Error('not used'); },
+      },
+    },
+  });
+  h.pushMessage({ text: '/sessions' });
+  const list = await within(h.waitFor(
+    ({ method, payload }) => method === 'sendMessage' && payload.text?.includes('当前工作目录下的最近会话'),
+    '/sessions list',
+  ), '/sessions list');
+  const target = list.payload.reply_markup.inline_keyboard.flat().find((button) => button.text.startsWith('2.'));
+  h.pushCallback(target.callback_data, list.messageId);
+  const failure = await within(h.waitFor(
+    ({ method, payload }) => method === 'answerCallbackQuery' && payload.text?.includes('切换失败'),
+    'switch failure',
+  ), 'switch failure');
+  assert.match(failure.payload.text, /writer held/);
+  h.pushMessage({ text: '/status' });
+  const status = await within(h.waitFor(
+    ({ method, payload }) => method === 'sendMessage' && payload.text?.includes('会话：telegram:1'),
+    'status after failed switch',
+  ), 'status after failed switch');
+  assert.match(status.payload.text, /会话：telegram:1/);
 });

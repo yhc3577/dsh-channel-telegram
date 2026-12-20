@@ -37,7 +37,8 @@ Telegram  ──长轮询──▶  channel-telegram (插件)
 - **启动积压保护**：0.4.0 起默认丢弃停机期间超过 10 分钟的积压更新，避免重启后重放旧任务。
 - **网络与进度反馈**：Bot API 请求有硬超时和 429/瞬时错误重试；长任务会显示并节流更新进度消息。
 - **流式预览（可选）**：`streamPreview: true` 时，长回复以一条纯文本消息随生成逐段增长（复用 harness 的
-  `agent/assistant-stream` 事件，即 Web GUI 实时渲染同款数据源），结束时清理预览并发送正式 HTML 排版回复。
+  `agent/assistant-stream` 事件，即 Web GUI 实时渲染同款数据源）；结束时该消息原地编辑为正式 HTML 排版回复，
+  多余预览页删除。`⏳` 进度消息也会被复用为预览首条。
 - **Telegram 原生格式**：常见 Markdown 自动转换为 HTML 粗体、代码、链接和列表；宽表格转为手机可读的条目卡片。
 
 ## 安装
@@ -45,10 +46,8 @@ Telegram  ──长轮询──▶  channel-telegram (插件)
 插件装进 profile（不污染全局）：
 
 ```bash
-# 从 npm（发布后）
-dsh plugin --profile tg add dsh-channel-telegram
-
-# 从本仓库
+# 注意：npm 上的 `dsh-channel-telegram` 是另一个项目（ToxicantX/dsh-channel-telegram），
+# 不要用该名字安装本插件。请从 GitHub 或本地目录安装：
 dsh plugin --profile tg add github:yhc3577/dsh-channel-telegram
 
 # 本地目录（开发用）
@@ -255,9 +254,9 @@ harness 的会话 id 是**全局唯一**的：若该 id 已被其它进程（例
 
 ```text
 任务开始 ──▶ ⏳ 进度消息（progressAfterMs 后）
-        ──▶ 模型开始产出文本 ──▶ ⏳ 被撤下，出现一条纯文本预览
+        ──▶ 模型开始产出文本 ──▶ ⏳ 消息原地变成纯文本预览
         ──▶ 预览随 text-delta 逐段增长（streamThrottleMs 节流）
-        ──▶ 轮次结束 ──▶ 预览整链删除，随后发送正式 HTML 排版回复
+        ──▶ 轮次结束 ──▶ 首条预览原地编辑为正式 HTML，多余预览页删除
 ```
 
 实现要点：
@@ -273,10 +272,11 @@ harness 的会话 id 是**全局唯一**的：若该 id 已被其它进程（例
   纯工具调用（无文本产出）不会留下悬空分隔符。
 - **按 `maxMessageChars` 翻页**：页面写满即定格，剩余文本开新页继续；
   每次 API 调用的载荷都不超过预算， flooding 时也不会超 Telegram 的 4096 上限。
-- **复用 `progressAfterMs` 做首屏门槛**：短回复不闪预览；首屏前先撤掉 `⏳`，
-  聊天里始终只有一条活动的消息。
+- **复用 `progressAfterMs` 做首屏门槛**：短回复不闪预览；首屏前把 `⏳` 进度消息
+  直接改造成预览消息，聊天里始终只有一条活动的消息。
 - **节流与失败保护**：与进度消息同一套 promise 队列串行化，单次 tick 最多一个 API 调用，
-  失败后按 `streamThrottleMs` 退避；`/stop`、超时、dispose 都会把整条预览链删干净再继续。
+  失败后按 `streamThrottleMs` 退避；`/stop`、超时、dispose 会把整条预览链删干净再继续。
+  正常完成时保留首条预览并调用 `replaceMessage` 原地编辑为最终 HTML；只有无法编辑时才删除后重发。
 
 ## 限制
 
@@ -297,6 +297,7 @@ harness 的会话 id 是**全局唯一**的：若该 id 已被其它进程（例
 
 ```bash
 npm test                 # node:test：配置、命令、传输、启动、preset、进度与流式预览状态机
+npm run test:coverage    # 带覆盖率报告（行 ≥80%、分支 ≥70%、函数 ≥75%）
 npm run check            # node --check lib/index.js
 # 装到测试 profile 后先看组合结果，再启动：
 dsh --profile tg --dump-config | grep -n -A8 channel-telegram
@@ -312,6 +313,9 @@ dsh --profile tg --dump-config | grep -n -A8 channel-telegram
 - [`lib/progress.js`](lib/progress.js)：注入时钟的串行进度消息状态机；
 - [`lib/stream.js`](lib/stream.js)：注入时钟的流式预览状态机（节流编辑、翻页与整链清理）；
 - [`lib/model-command.js`](lib/model-command.js)：纯函数——`/model` 参数解析、模型目录展平与格式化、按名字查模型。
+- [`lib/media.js`](lib/media.js)：Telegram 媒体字段识别与附件内容构建；
+- [`lib/outbound-tool.js`](lib/outbound-tool.js)：`telegram_send_file` 工具定义；
+- [`lib/approval-utils.js`](lib/approval-utils.js)：审批提示文案与工具参数读取。
 
 ## License
 
