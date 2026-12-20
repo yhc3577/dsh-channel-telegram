@@ -1,7 +1,10 @@
 import type { Context } from '@deepseek-ai/cordis';
 
 export interface Config {
-  botToken: string;
+  /** BotFather token. Omit it when `botTokenEnv` names the environment variable. */
+  botToken?: string;
+  /** Environment variable holding the BotFather token (avoids plaintext in the profile). */
+  botTokenEnv?: string;
   apiBase?: string;
   allowedChatIds?: string[];
   allowedUserIds?: string[];
@@ -32,6 +35,16 @@ export interface Config {
   streamThrottleMs?: number;
   /** Maximum bytes accepted for one downloaded Telegram image or file. */
   maxMediaBytes?: number;
+  /** Coalescing window for Telegram albums (media groups); 0 disables. */
+  mediaGroupDelayMs?: number;
+  /** Auto-reject an unanswered approval prompt after this many milliseconds; 0 follows the turn timeout. */
+  approvalTimeoutMs?: number;
+  /** Send a short notice when a prompt waits behind earlier tasks. */
+  queueNotice?: boolean;
+  /** React 👀 on receipt and ✅/⚠️ on completion; requires Telegram Bot API support. */
+  reactions?: boolean;
+  /** Global cap on simultaneously running turns; 0 means unlimited. */
+  maxConcurrentTurns?: number;
   /** HTTP CONNECT proxy used only by this channel. */
   proxy?: string;
 }

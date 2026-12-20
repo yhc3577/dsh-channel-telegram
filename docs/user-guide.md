@@ -98,7 +98,7 @@ curl -sS --proxy http://127.0.0.1:7890 \
 
 | 字段 | 默认 | 说明 |
 |---|---|---|
-| `botToken` | 必填 | BotFather 给的 token |
+| `botToken` | 必填（或改用 `botTokenEnv`） | BotFather 给的 token |
 | `apiBase` | `https://api.telegram.org` | 自建 Bot API server 时替换 |
 | `allowedChatIds` | `[]` | 允许的 chat id（字符串数组，超大整数用引号） |
 | `allowedUserIds` | `[]` | 允许的 user id，与 chat id 取并集 |
@@ -118,6 +118,12 @@ curl -sS --proxy http://127.0.0.1:7890 \
 | `streamPreview` | `false` | 流式预览开关：开启后长回复会以一条纯文本消息逐段增长（见 7 节） |
 | `streamThrottleMs` | `3000` | 流式预览最小编辑间隔，最小 `1000`；过小容易被 Telegram 限流 |
 | `maxMediaBytes` | `20971520`（20MB） | 单个图片/文件附件的下载上限 |
+| `mediaGroupDelayMs` | `1500` | 相册（多张图片）合并窗口；`0` 关闭 |
+| `approvalTimeoutMs` | `300000` | 审批按钮等待上限，超时自动拒绝；`0` 跟随本轮超时 |
+| `botTokenEnv` | 空 | 从环境变量读取 botToken，避免明文写 profile |
+| `queueNotice` | `true` | 任务排队时提示前面还有几条 |
+| `reactions` | `true` | 收到消息加 👀、完成加 ✅/⚠️ |
+| `maxConcurrentTurns` | `0` | 全局同时运行的 turn 上限；`0` 不限制 |
 | `proxy` | 空 | 如 `http://127.0.0.1:7890`；插件自带 CONNECT 隧道 |
 
 几条硬规则（写错会直接**拒绝加载**，日志里能看到原因）：
@@ -261,6 +267,13 @@ Session 的模型选择会被恢复（DSH 0.3.0-rc.3 起由 Agent 自己读取 `
 - 其他文件存为 file attachment，Agent 拿到只读路径和文件名，可自行用工具处理；
 - 超过 `maxMediaBytes`（默认 20MB）的文件会被拒绝，请改在 GUI 上传；
 - 编辑已发送的消息不会触发重跑（`edited_message` 被忽略）。
+
+一次发送多张图片（Telegram 相册）时，插件会在 `mediaGroupDelayMs`（默认 1.5 秒）窗口内
+合并成一条 prompt，不会每张图片各触发一轮任务。
+
+Agent 也可以把本地文件发回聊天：通道 Agent 自带 `telegram_send_file` 工具，参数
+`path`（相对路径按 Session 工作目录解析）、可选 `caption` 和 `kind`（`photo` / `document`）。
+图片超过 10MB 会自动改按 document 发送。
 
 ---
 

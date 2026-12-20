@@ -17,6 +17,8 @@
       config:
         # BotFather 给的 token。
         botToken: "123456:ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+        # 也可以不写 botToken，改用环境变量名（避免 token 明文进 profile）：
+        # botTokenEnv: TELEGRAM_BOT_TOKEN
         # 白名单：只有这些 chat 能触发 agent。留空等于谁都不能用。
         allowedChatIds:
           - "8637406466"
@@ -46,5 +48,13 @@
         # streamThrottleMs: 3000
         # 单个图片/文件附件的大小上限（字节）。Telegram Bot API 下载上限是 20MB。
         # maxMediaBytes: 20971520
+        # 相册合并窗口（毫秒）；0 = 关闭合并。
+        # mediaGroupDelayMs: 1500
+        # 审批按钮等待上限（毫秒），超时自动拒绝；0 = 跟随本轮超时。
+        # approvalTimeoutMs: 300000
+        # 任务排队提示 / 消息反应 / 全局并发上限。
+        # queueNotice: true
+        # reactions: true
+        # maxConcurrentTurns: 0
         # 境内访问 api.telegram.org 需要代理；插件自带 CONNECT 隧道，不用改宿主环境。
         proxy: http://127.0.0.1:7890

@@ -86,6 +86,7 @@ const startChannel = async (t, { text, services }) => {
       replySeen.resolve(payload.text);
       return json({ message_id: nextId++ });
     }
+    if (method === 'setMyCommands' || method === 'setMessageReaction') return json(true);
     throw new Error(`unexpected Bot API method: ${method}`);
   });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));

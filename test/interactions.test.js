@@ -1,6 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
+import { mkdtemp, writeFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 import { apply } from '../lib/index.js';
 
@@ -64,17 +67,32 @@ const startHarness = async (t, options = {}) => {
   const handlers = new Map();
   const followups = [];
   const createdAgents = new Map();
+  const registeredTools = new Map();
   const warnings = [];
   let disposeEffect;
   let disposed = false;
   let updateSeq = 0;
   let nextMessageId = 1000;
+  let nextUserMessageId = 1;
+  const agentCtx = {
+    tools: {
+      register: (definition) => {
+        registeredTools.set(definition.name, definition);
+        return () => registeredTools.delete(definition.name);
+      },
+    },
+  };
 
   const makeAgent = (sessionId) => {
     const agent = {
       id: sessionId,
       status: 'idle',
-      session: { id: sessionId, header: { cwd: '/tmp' }, requestHeader: () => undefined },
+      session: {
+        id: sessionId,
+        header: { cwd: '/tmp' },
+        requestHeader: () => undefined,
+        readEvents: async () => options.sessionEvents ?? [],
+      },
       followup: (message) => {
         followups.push(message);
         options.onFollowup?.(message);
@@ -94,6 +112,14 @@ const startHarness = async (t, options = {}) => {
       calls.push({ method: 'download', url: request.url });
       response.writeHead(200, { 'content-type': 'application/octet-stream' });
       response.end(options.fileBytes ?? Buffer.from('fake-image-bytes'));
+      return;
+    }
+    if (method === 'sendDocument' || method === 'sendPhoto') {
+      const id = nextMessageId;
+      nextMessageId += 1;
+      calls.push({ method, payload: { raw: raw.toString('utf8') }, messageId: id });
+      response.writeHead(200, { 'content-type': 'application/json' });
+      response.end(JSON.stringify({ ok: true, result: { message_id: id } }));
       return;
     }
     const payload = JSON.parse(raw.toString('utf8') || '{}');
@@ -127,7 +153,8 @@ const startHarness = async (t, options = {}) => {
       return json({ file_path: 'files/test.bin', file_size: (options.fileBytes ?? Buffer.from('fake-image-bytes')).length });
     }
     calls.push({ method, payload });
-    if (method === 'sendChatAction' || method === 'deleteMessage' || method === 'editMessageText' || method === 'answerCallbackQuery') {
+    if (method === 'sendChatAction' || method === 'deleteMessage' || method === 'editMessageText' || method === 'answerCallbackQuery'
+      || method === 'setMyCommands' || method === 'setMessageReaction') {
       return json(true);
     }
     throw new Error(`unexpected Bot API method: ${method}`);
@@ -153,10 +180,12 @@ const startHarness = async (t, options = {}) => {
     agents: {
       get: () => undefined,
       create: async (request) => {
+        await request.setup?.(agentCtx);
         createdAgents.set(request.sessionId, undefined);
         return { agent: makeAgent(request.sessionId), dispose: async () => {} };
       },
       resume: async (request) => {
+        await request.setup?.(agentCtx);
         createdAgents.set(request.resumeSessionId, undefined);
         return { agent: makeAgent(request.resumeSessionId), dispose: async () => {} };
       },
@@ -192,6 +221,7 @@ const startHarness = async (t, options = {}) => {
     streamThrottleMs: 1000,
     maxMediaBytes: 1024 * 1024,
     proxy: '',
+    ...(options.config ?? {}),
   });
 
   const push = (update) => {
@@ -207,19 +237,23 @@ const startHarness = async (t, options = {}) => {
     }
     throw new Error(`timed out waiting for ${label}`);
   };
-  const pushMessage = (message) => push({
-    message: {
-      date: Date.now() / 1000,
-      chat: { id: 1, type: 'private' },
-      from: { id: 1 },
-      ...message,
-    },
-  });
-  const pushCallback = (data, messageId) => push({
+  const pushMessage = (message, chatId = 1) => {
+    nextUserMessageId += 1;
+    return push({
+      message: {
+        date: Date.now() / 1000,
+        message_id: nextUserMessageId,
+        chat: { id: chatId, type: 'private' },
+        from: { id: chatId },
+        ...message,
+      },
+    });
+  };
+  const pushCallback = (data, messageId, chatId = 1) => push({
     callback_query: {
       id: `cb-${updateSeq + 1}`,
-      from: { id: 1 },
-      message: { chat: { id: 1, type: 'private' }, message_id: messageId },
+      from: { id: chatId },
+      message: { chat: { id: chatId, type: 'private' }, message_id: messageId },
       data,
     },
   });
@@ -228,7 +262,7 @@ const startHarness = async (t, options = {}) => {
     data: { reason: { kind: 'completed' } },
   });
 
-  return { calls, handlers, followups, createdAgents, warnings, push, pushMessage, pushCallback, finishTurn, waitFor };
+  return { calls, handlers, followups, createdAgents, registeredTools, warnings, push, pushMessage, pushCallback, finishTurn, waitFor };
 };
 
 test('ignores edited_message updates instead of replaying them as tasks', async (t) => {
@@ -341,6 +375,8 @@ test('/sessions lists sessions in the channel cwd and switches on button click',
   ];
   const h = await startHarness(t, {
     services: {
+      sessions: { get: (id) => (id === 'telegram:2#cwd-abc' ? { id } : undefined) },
+      sessionTitle: { get: () => ({ title: '选股分析' }) },
       sessionController: {
         list: async () => ({ items }),
         selectModel: async () => { throw new Error('not used'); },
@@ -353,10 +389,12 @@ test('/sessions lists sessions in the channel cwd and switches on button click',
     '/sessions list',
   ), '/sessions list');
   assert.match(list.payload.text, /telegram:2#cwd-abc/);
+  assert.match(list.payload.text, /【选股分析】/);
   assert.doesNotMatch(list.payload.text, /other:1/);
   const buttons = list.payload.reply_markup.inline_keyboard.flat();
   assert.equal(buttons.length, 2);
   const target = buttons.find((button) => button.text.includes('2.'));
+  assert.match(target.text, /选股分析/);
   h.pushCallback(target.callback_data, list.messageId);
   const edit = await within(h.waitFor(
     ({ method, payload }) => method === 'editMessageText' && payload.text?.includes('已切换到会话'),
@@ -439,4 +477,178 @@ test('document messages are stored as file attachments', async (t) => {
   assert.equal(content[1].attachment.attachmentId, 'file-1');
   assert.equal(savedFiles[0].name, 'report.pdf');
   h.finishTurn(h.createdAgents.get('telegram:1'));
+});
+
+test('coalesces a Telegram album into one prompt with every image', async (t) => {
+  const saved = [];
+  const h = await startHarness(t, {
+    config: { mediaGroupDelayMs: 40 },
+    services: {
+      attachments: {
+        saveImage: async (input) => {
+          saved.push(input);
+          return {
+            attachmentId: `img-${saved.length}`,
+            mediaType: input.mediaType,
+            bytes: input.data.length,
+            width: 1,
+            height: 1,
+            name: input.name,
+          };
+        },
+        saveFile: async () => { throw new Error('not used'); },
+      },
+    },
+  });
+  h.pushMessage({ media_group_id: 'album-1', caption: 'first', photo: [{ file_id: 'p1', file_size: 5 }] });
+  h.pushMessage({ media_group_id: 'album-1', caption: 'second', photo: [{ file_id: 'p2', file_size: 5 }] });
+  const started = Date.now();
+  while (h.followups.length === 0 && Date.now() - started < 3000) {
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+  assert.equal(h.followups.length, 1);
+  const content = h.followups[0].content;
+  assert.deepEqual(content.filter((block) => block.type === 'text').map((block) => block.text), ['first', 'second']);
+  assert.equal(content.filter((block) => block.type === 'image').length, 2);
+  assert.equal(saved.length, 2);
+  assert.ok(h.calls.some(({ method, payload }) => method === 'getFile' && payload.file_id === 'p1'));
+  assert.ok(h.calls.some(({ method, payload }) => method === 'getFile' && payload.file_id === 'p2'));
+  h.finishTurn(h.createdAgents.get('telegram:1'));
+});
+
+test('approval prompt shows tool arguments and auto-rejects after approvalTimeoutMs', async (t) => {
+  const h = await startHarness(t, {
+    config: { approvalTimeoutMs: 60 },
+    sessionEvents: [{
+      type: 'tool/call',
+      data: { callId: 'call-9', name: 'bash', arguments: '{"command":"rm -rf /tmp/x"}' },
+    }],
+  });
+  h.pushMessage({ text: 'danger' });
+  const started = Date.now();
+  while (h.followups.length === 0 && Date.now() - started < 3000) {
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+  const agent = h.createdAgents.get('telegram:1');
+  const pending = h.handlers.get('approval/request')({
+    agent,
+    toolName: 'bash',
+    callId: 'call-9',
+    reason: 'risky',
+    signal: new AbortController().signal,
+  }, async () => 'unavailable');
+  const prompt = await within(h.waitFor(
+    ({ method, payload }) => method === 'sendMessage' && payload.reply_markup !== undefined,
+    'approval prompt',
+  ), 'approval prompt');
+  assert.match(prompt.payload.text, /参数：/);
+  assert.match(prompt.payload.text, /rm -rf/);
+  assert.equal(await within(pending, 'approval timeout'), 'rejected');
+  const edit = await within(h.waitFor(
+    ({ method, payload }) => method === 'editMessageText' && payload.text?.includes('超时自动拒绝'),
+    'timeout edit',
+  ), 'timeout edit');
+  assert.match(edit.payload.text, /已拒绝/);
+  h.finishTurn(agent);
+});
+
+test('reads the bot token from botTokenEnv', async (t) => {
+  const previous = process.env.TG_TEST_TOKEN;
+  process.env.TG_TEST_TOKEN = '123456:ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+  t.after(() => {
+    if (previous === undefined) delete process.env.TG_TEST_TOKEN;
+    else process.env.TG_TEST_TOKEN = previous;
+  });
+  const h = await startHarness(t, { config: { botToken: '', botTokenEnv: 'TG_TEST_TOKEN' } });
+  await h.waitFor(({ method }) => method === 'deleteWebhook', 'startup');
+  h.pushMessage({ text: '/model' });
+  await h.waitFor(
+    ({ method, payload }) => method === 'sendMessage' && payload.text?.includes('无法在会话内切换模型'),
+    'model refusal',
+  );
+});
+
+test('registers telegram_send_file for channel agents and uploads a photo', async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), 'dsh-tg-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const filePath = join(directory, 'chart.png');
+  await writeFile(filePath, Buffer.from('fake-png'));
+  const h = await startHarness(t, {
+    services: {
+      agentPresets: { resolve: async () => 'default', mount: async () => {} },
+    },
+  });
+  h.pushMessage({ text: 'make a chart' });
+  const started = Date.now();
+  while (!h.registeredTools.has('telegram_send_file') && Date.now() - started < 3000) {
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+  const tool = h.registeredTools.get('telegram_send_file');
+  assert.ok(tool, 'telegram_send_file must be registered on the channel Agent');
+  const result = await tool.execute({ path: filePath, caption: 'chart', kind: 'photo' }, { signal: new AbortController().signal });
+  assert.equal(result.kind, 'photo');
+  assert.ok(result.messageId > 0);
+  const upload = await h.waitFor(({ method }) => method === 'sendPhoto', 'sendPhoto');
+  assert.match(upload.payload.raw, /name="caption"/);
+  assert.match(upload.payload.raw, /chart/);
+  assert.match(upload.payload.raw, /filename="chart\.png"/);
+  h.finishTurn(h.createdAgents.get('telegram:1'));
+});
+
+test('replies to the user message, reacts, and notices queued prompts', async (t) => {
+  const h = await startHarness(t, { config: { reactions: true, queueNotice: true } });
+  h.pushMessage({ text: 'first' });
+  const started = Date.now();
+  while (h.followups.length === 0 && Date.now() - started < 3000) {
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+  h.pushMessage({ text: 'second' });
+  await h.waitFor(
+    ({ method, payload }) => method === 'sendMessage' && payload.text?.includes('已排队'),
+    'queue notice',
+  );
+  const agent = h.createdAgents.get('telegram:1');
+  h.finishTurn(agent);
+  const secondStarted = Date.now();
+  while (h.followups.length < 2 && Date.now() - secondStarted < 3000) {
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+  h.finishTurn(agent);
+  const answer = await h.waitFor(
+    ({ method, payload }) => method === 'sendMessage'
+      && payload.reply_parameters?.message_id === 3
+      && payload.text?.includes('本轮没有产出文本'),
+    'final reply for the second message',
+  );
+  assert.equal(answer.payload.reply_parameters.message_id, 3);
+  assert.ok(h.calls.some(({ method, payload }) => method === 'setMessageReaction' && payload.reaction?.[0]?.emoji === '👀'));
+  assert.ok(h.calls.some(({ method, payload }) => method === 'setMessageReaction' && payload.reaction?.[0]?.emoji === '✅'));
+});
+
+test('model switching keeps the current reasoning effort when the target supports it', async (t) => {
+  const selections = [];
+  const h = await startHarness(t, {
+    config: { provider: 'newapi', model: 'DeepSeek-V4.1-Flash', reasoningEffort: 'low' },
+    services: {
+      modelController: { catalog: async () => catalog },
+      sessionController: {
+        selectModel: async (request) => {
+          selections.push(request);
+          return {
+            selected: {
+              provider: request.provider,
+              model: request.model,
+              ...(request.reasoningEffort ? { reasoningEffort: request.reasoningEffort } : {}),
+            },
+          };
+        },
+      },
+    },
+  });
+  h.pushMessage({ text: '/model 1' });
+  await h.waitFor(
+    ({ method, payload }) => method === 'sendMessage' && payload.text?.includes('已切换模型'),
+    'model switch',
+  );
+  assert.equal(selections[0].reasoningEffort, 'low');
 });

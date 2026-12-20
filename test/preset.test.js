@@ -21,8 +21,16 @@ const fakePresets = (resolved, resolveError) => {
   };
 };
 
-test('returns an empty composition without the preset service by default', async () => {
-  assert.deepEqual(await resolveComposition(undefined, ''), {});
+test('keeps setup/guard hooks without the preset service by default', async () => {
+  const calls = [];
+  const composition = await resolveComposition(undefined, '', {
+    setup: (agentCtx) => calls.push(['setup', agentCtx]),
+    guard: (agentCtx) => calls.push(['guard', agentCtx]),
+  });
+  assert.equal(composition.agentPreset, undefined);
+  const agentCtx = {};
+  await composition.setup(agentCtx);
+  assert.deepEqual(calls, [['setup', agentCtx], ['guard', agentCtx]]);
 });
 
 test('rejects an explicit preset when the service is unavailable', async () => {
@@ -83,8 +91,12 @@ test('wraps configured resolution errors with the preset id and cause', async ()
 });
 
 test('stays best-effort when the default preset cannot resolve', async () => {
-  assert.deepEqual(await resolveComposition(fakePresets(null).service, ''), {});
-  assert.deepEqual(await resolveComposition(fakePresets(undefined, new Error('missing default')).service, ''), {});
+  const missing = await resolveComposition(fakePresets(null).service, '');
+  assert.equal(missing.agentPreset, undefined);
+  assert.equal(typeof missing.setup, 'function');
+  const failed = await resolveComposition(fakePresets(undefined, new Error('missing default')).service, '');
+  assert.equal(failed.agentPreset, undefined);
+  assert.equal(typeof failed.setup, 'function');
 });
 
 test('retains support for a string preset identity', async () => {

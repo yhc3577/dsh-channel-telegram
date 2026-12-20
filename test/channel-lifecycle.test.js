@@ -78,6 +78,7 @@ test('apply wires startup draining and progress cleanup before the answer', { ti
       return json({ message_id: 79 });
     }
     if (method === 'deleteMessage' || method === 'editMessageText') return json(true);
+    if (method === 'setMyCommands' || method === 'setMessageReaction') return json(true);
     throw new Error(`unexpected Bot API method: ${method}`);
   });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
@@ -165,7 +166,8 @@ test('apply wires startup draining and progress cleanup before the answer', { ti
   await within(answerSeen.promise, 'answer');
   cleanup();
 
-  assert.deepEqual(calls.slice(0, 2).map(({ method }) => method), ['deleteWebhook', 'getUpdates']);
+  const startupCalls = calls.filter(({ method }) => method !== 'setMyCommands' && method !== 'setMessageReaction');
+  assert.deepEqual(startupCalls.slice(0, 2).map(({ method }) => method), ['deleteWebhook', 'getUpdates']);
   const startupPolls = calls.filter(({ method, payload }) => method === 'getUpdates' && payload.timeout === 0);
   assert.deepEqual(startupPolls.map(({ payload }) => payload.offset), [0, 3, 4]);
   assert.ok(logs.some((message) => message.includes('[tg] 忽略 1 条过期消息')));
@@ -226,6 +228,7 @@ test('streamPreview turns assistant-stream frames into a live preview deleted be
       return;
     }
     if (method === 'deleteMessage') return json(true);
+    if (method === 'setMyCommands' || method === 'setMessageReaction') return json(true);
     throw new Error(`unexpected Bot API method: ${method}`);
   });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));

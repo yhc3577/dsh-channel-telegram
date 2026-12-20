@@ -23,9 +23,13 @@ Telegram  ──长轮询──▶  channel-telegram (插件)
 - **串行队列**：同一个 chat 的多条消息按顺序执行，不会互相打断。
 - **只回文本**：模型 reasoning / thinking 块不会漏到聊天窗口，只发送 `text` 块。
 - **富媒体输入**：图片（含文档里的图片）存为 durable image attachment 交给模型；文档、语音、音频、视频存为 file attachment，带 caption 一并发送。
+- **相册合并**：同一 `media_group_id` 的多条图片/文件在 `mediaGroupDelayMs` 窗口内合并成一条 prompt，不会逐张打断 Agent。
+- **文件回传**：通道 Agent 自带 `telegram_send_file` 工具，可把报告、图表、截图等本地文件直接发到当前聊天（图片可内联预览）。
 - **白名单兜底**：未配置白名单直接拒绝启动；陌生账号发消息会被拒绝。
 - **命令**：`/model` 查看并切换模型（支持按钮与推理等级）、`/sessions` 列出并切换当前目录下的历史会话、`/new` 开新会话、`/status` 看模型与工作目录、`/help` 说明。
-- **审批按钮**：profile 的 approval 策略为 `ask` 时，本通道 Agent 的工具审批请求会发到 Telegram，用 inline 按钮「允许一次 / 拒绝」回答。
+- **审批按钮**：profile 的 approval 策略为 `ask` 时，本通道 Agent 的工具审批请求会发到 Telegram，带工具参数、inline 按钮「允许一次 / 拒绝」，超时自动拒绝。
+- **排队与反馈**：任务排队时提示前面还有几条；`/status` 显示运行时长与排队数；回复引用用户原消息，消息带 👀/✅/⚠️ 反应（可关闭）。
+- **凭据**：`botTokenEnv` 可从环境变量读取 token，避免明文写进 profile。
 - **零额外依赖**：只用 Node 内置 `http/https/tls`，不需要 grammY / telegraf 之类的库。
 - **自带代理隧道**：`proxy` 配置让插件自己在宿主里翻墙，不要求重启时加启动参数。
 - **模型不写死**：默认跟随 profile 的 `agent-default-model`，与 Web GUI 同一份配置；聊天里也能用 `/model` 临时切换。
@@ -87,7 +91,7 @@ config:
 
 | 字段 | 默认 | 说明 |
 |---|---|---|
-| `botToken` | 必填 | BotFather 的 token |
+| `botToken` | 必填（或改用 `botTokenEnv`） | BotFather 的 token |
 | `apiBase` | `https://api.telegram.org` | 换成自建 Bot API server 时用 |
 | `allowedChatIds` | `[]` | 允许的 chat id 字符串列表 |
 | `allowedUserIds` | `[]` | 允许的 user id，与 chat 白名单取并集 |
@@ -107,6 +111,12 @@ config:
 | `streamPreview` | `false` | 流式预览开关，见[流式预览（0.4.2）](#流式预览042) |
 | `streamThrottleMs` | `3000` | 流式预览两次编辑之间的最小间隔，最小 `1000` |
 | `maxMediaBytes` | `20971520`（20MB） | 单个图片/文件附件的大小上限（Telegram Bot API 下载上限） |
+| `mediaGroupDelayMs` | `1500` | 相册（media group）合并窗口；`0` 关闭合并 |
+| `approvalTimeoutMs` | `300000` | 审批按钮等待上限，超时自动拒绝；`0` 跟随本轮超时 |
+| `botTokenEnv` | 空 | 从该环境变量读取 botToken；与 `botToken` 二选一 |
+| `queueNotice` | `true` | 任务排队时回复「已排队（前面还有 N 条）」 |
+| `reactions` | `true` | 收到消息加 👀、完成加 ✅/⚠️（需要 Bot API 支持） |
+| `maxConcurrentTurns` | `0` | 全局同时运行的 turn 上限；`0` 不限制 |
 | `proxy` | 空 | 如 `http://127.0.0.1:7890`。插件自带 CONNECT 隧道，**不需要**宿主带 `--use-env-proxy`，也不会改宿主的全局环境 |
 
 ## 0.4.0 升级注意
@@ -271,7 +281,7 @@ harness 的会话 id 是**全局唯一**的：若该 id 已被其它进程（例
 ## 限制
 
 - 图片/文档/语音/音频/视频会先经 Telegram `getFile` 下载再存入 DSH 附件库；超过 `maxMediaBytes`（默认 20MB）的文件会被拒绝，请改在 GUI 上传。
-- 语音/音频/视频以 file attachment 交给 Agent，本身不会自动转写；模型需要借助可用工具（如 ffmpeg/whisper）处理。图片由支持视觉的模型直接读取。
+- 语音/音频/视频以 file attachment 交给 Agent，本身不会自动转写；DSH 的 `speechToText` 服务需要 WAV 输入，而 Telegram 语音是 OGG/Opus，宿主又没有 ffmpeg，所以暂未自动接入。模型需要借助可用工具处理。图片由支持视觉的模型直接读取。
 - `edited_message` 会被忽略，不会因编辑旧消息而重跑任务。
 - 只支持私聊；群组消息直接拒绝（避免多人群聊里误触发本机命令）。
 - 同一 bot token 只能有一个轮询者：**不要**同时让本插件和别的 gateway（例如 OpenClaw、另一个机器人的桥接）用同一个 token，否则互相 `409 Conflict`。
