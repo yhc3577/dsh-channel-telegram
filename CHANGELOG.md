@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.8.1
+
+- Repair lone UTF-16 surrogates in tool results for channel Agents (`tools/post-execute`), user text and captions, preventing provider JSON errors such as `unexpected end of hex escape`.
+- Explain the `/new` recovery path when a provider JSON failure comes from already-broken session history.
+
 ## 0.8.0
 
 - Reuse TLS tunnels for Bot API calls (keep-alive), cutting ~0.5s per request through the local proxy (measured 0.75s → 0.22s).

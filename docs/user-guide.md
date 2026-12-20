@@ -251,6 +251,10 @@ Session 的模型选择会被恢复（DSH 0.3.0-rc.3 起由 Agent 自己读取 `
 
 会话里真正下发的模型可以在会话日志里核对（见第 8.6 节）。
 
+> 若出现 `⚠️ 本轮失败：Failed to parse the request body as JSON ... unexpected end of hex escape`，
+> 说明当前会话历史里有一段损坏的 Unicode 文本（常见于工具输出截断半个 emoji）。插件会修复新产生的
+> 工具结果并提示 `/new`；已损坏的旧会话无法原地改写，请发 `/new` 开新会话，旧会话仍可在 `/sessions` 找到。
+
 ### 5.2 切换历史会话
 
 `/sessions` 列出当前工作目录（`cwd`）下最近的 10 个会话，附带时间、运行状态和 inline 按钮；

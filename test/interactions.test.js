@@ -688,3 +688,30 @@ test('/sessions switch reports a writer lock and keeps the current session', asy
   ), 'status after failed switch');
   assert.match(status.payload.text, /会话：telegram:1/);
 });
+
+test('provider JSON failure explains that broken history needs /new', async (t) => {
+  const h = await startHarness(t);
+  h.pushMessage({ text: 'hello' });
+  const started = Date.now();
+  while (h.followups.length === 0 && Date.now() - started < 3000) {
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+  const agent = h.createdAgents.get('telegram:1');
+  h.handlers.get('session/event')(agent.session, {
+    type: 'turn/end',
+    data: {
+      reason: {
+        kind: 'error',
+        error: {
+          message: 'Failed to parse the request body as JSON: messages[20].content[0].content[0].text: unexpected end of hex escape at line 1 column 133180',
+        },
+      },
+    },
+  });
+  const failure = await within(h.waitFor(
+    ({ method, payload }) => method === 'sendMessage' && payload.text?.includes('本轮失败'),
+    'failure message',
+  ), 'failure message');
+  assert.match(failure.payload.text, /\/new/);
+  assert.match(failure.payload.text, /Unicode/);
+});

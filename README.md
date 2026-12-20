@@ -218,6 +218,12 @@ Web profile 同时提供模型目录（DSH 0.3.0-rc.3 起由 `modelController.ca
 
 ## 诊断
 
+若回复出现 `⚠️ 本轮失败：Failed to parse the request body as JSON ... unexpected end of hex escape`：
+
+- 通常是会话历史里有孤立的 UTF-16 代理字符（常见于 `read` 工具按 2000 字符截断一行时切开了 emoji）。
+- 插件已对通道 Agent 新产生的工具结果、用户文本和 caption 做修复（替换为 U+FFFD），避免再次产生损坏历史。
+- 已损坏的旧会话无法原地改写，请发 `/new` 开新会话；旧会话仍保留在 `/sessions` 中。
+
 排查「消息没反应」时，用环境变量把关键步骤写到文件：
 
 ```bash
